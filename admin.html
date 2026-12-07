@@ -325,7 +325,7 @@
             try {
                 const res = await fetch('/api/config');
                 const config = await res.json();
-                if (config.supabaseUrl && config.supabaseAnonKey && window.supabase) {
+                if (config.supabaseAvailable !== false && config.supabaseUrl && config.supabaseAnonKey && window.supabase) {
                     supabaseClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
                     const { data: { session } } = await supabaseClient.auth.getSession();
                     if (session && session.access_token) {

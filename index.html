@@ -11,127 +11,6 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Supabase JS Client CDN -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    
-    <!-- 관심 IT분야 3개 이상 스크랩 시 매일 자동 메일 전송 모달 -->
-    <div id="auto-mail-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 hidden transition-opacity">
-        <div class="bg-dark-900 border border-emerald-500/40 rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl relative animate-scale-up space-y-4">
-            <button type="button" onclick="closeAutoMailModal(false)" class="absolute top-5 right-5 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-dark-800 transition">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-                </svg>
-            </button>
-
-            <!-- 1단계: 의사 확인 단계 (네 / 아니요) -->
-            <div id="auto-mail-step-ask" class="space-y-4">
-                <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center text-2xl mx-auto shadow-md">
-                    📬
-                </div>
-                <div class="text-center space-y-1.5">
-                    <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        맞춤 AI 뉴스 자동 브리핑
-                    </span>
-                    <h3 class="text-base sm:text-lg font-bold text-white">
-                        <span id="auto-mail-category-name" class="text-emerald-400 font-extrabold"></span> 기사를 3개 이상 스크랩하셨네요!
-                    </h3>
-                    <p class="text-xs text-slate-300 leading-relaxed">
-                        해당 IT 분야의 최신 뉴스를 AI가 매일 요약하여 이메일로 자동 전송해 드릴까요?
-                    </p>
-                </div>
-
-                <div class="p-3 bg-dark-950/70 border border-dark-800 rounded-xl text-center text-xs text-slate-400">
-                    💡 <strong class="text-slate-200">"네"</strong>를 누르시면 전송받을 이메일과 발송 시간을 지정하실 수 있습니다.
-                </div>
-
-                <div class="flex items-center gap-2.5 pt-2">
-                    <button 
-                        type="button" 
-                        onclick="handleAutoMailAnswer(false)" 
-                        class="flex-1 py-2.5 rounded-xl bg-dark-800 hover:bg-dark-750 text-slate-300 font-semibold text-xs transition active:scale-95 border border-dark-700"
-                    >
-                        아니요
-                    </button>
-                    <button 
-                        type="button" 
-                        onclick="handleAutoMailAnswer(true)" 
-                        class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-dark-950 font-bold text-xs shadow-lg shadow-emerald-500/20 transition active:scale-95"
-                    >
-                        네, 받아볼게요! ✨
-                    </button>
-                </div>
-            </div>
-
-            <!-- 2단계: 이메일 및 발송 시간 설정 단계 -->
-            <div id="auto-mail-step-form" class="space-y-4 hidden">
-                <div class="flex items-center gap-3 pb-3 border-b border-dark-800">
-                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center text-lg">
-                        ✉️
-                    </div>
-                    <div>
-                        <h4 class="text-sm font-bold text-white">자동 전송 설정</h4>
-                        <p class="text-[11px] text-slate-400">수신 이메일과 매일 발송 시간을 선택해 주세요.</p>
-                    </div>
-                </div>
-
-                <form id="auto-mail-subscription-form" onsubmit="submitAutoMailSubscription(event)" class="space-y-3.5">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-300 mb-1" for="auto-mail-email-input">
-                            전달받을 이메일 주소 <span class="text-rose-400">*</span>
-                        </label>
-                        <input 
-                            type="email" 
-                            id="auto-mail-email-input" 
-                            required 
-                            placeholder="user@example.com" 
-                            class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition font-mono"
-                        >
-                    </div>
-
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-300 mb-1" for="auto-mail-time-select">
-                            매일 발송 희망 시간 (KST)
-                        </label>
-                        <select 
-                            id="auto-mail-time-select" 
-                            class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition cursor-pointer"
-                        >
-                            <option value="07:00">매일 아침 07:00 (출근 전 모닝 브리핑)</option>
-                            <option value="08:00">매일 아침 08:00</option>
-                            <option value="09:00" selected>매일 아침 09:00 (업무 시작 브리핑)</option>
-                            <option value="12:00">매일 낮 12:00 (점심 브리핑)</option>
-                            <option value="18:00">매일 저녁 18:00 (퇴근길 브리핑)</option>
-                            <option value="21:00">매일 밤 21:00 (취침 전 핵심 정리)</option>
-                        </select>
-                    </div>
-
-                    <div class="p-2.5 bg-dark-950/60 rounded-xl border border-dark-800 text-[11px] text-slate-400 space-y-1">
-                        <div class="flex items-center gap-1.5 text-emerald-400 font-semibold">
-                            <span>✅</span>
-                            <span>설정 완료 시 매일 선택하신 시간에 자동 발송됩니다.</span>
-                        </div>
-                        <p class="text-slate-500">설정은 언제든 스크랩북에서 수정하거나 중지할 수 있습니다.</p>
-                    </div>
-
-                    <div class="flex items-center gap-2 pt-2">
-                        <button 
-                            type="button" 
-                            onclick="closeAutoMailModal(false)" 
-                            class="flex-1 py-2.5 rounded-xl bg-dark-800 hover:bg-dark-750 text-slate-300 font-semibold text-xs transition"
-                        >
-                            취소
-                        </button>
-                        <button 
-                            type="submit" 
-                            id="auto-mail-submit-btn" 
-                            class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-dark-950 font-bold text-xs shadow-lg transition active:scale-95"
-                        >
-                            자동 전송 활성화
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-
     <script>
         tailwind.config = {
             darkMode: 'class',
@@ -232,10 +111,10 @@
                 </div>
             </div>
             <div class="flex items-center gap-2 sm:gap-3">
-                <!-- Supabase 연결 인디케이터 (초록색 표시) -->
-                <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium shadow-sm">
-                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span>Supabase 연결됨</span>
+                <!-- 인증 연결 인디케이터 -->
+                <div id="header-auth-status-badge" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium shadow-sm">
+                    <span id="header-auth-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span id="header-auth-status-text">인증 확인 중...</span>
                 </div>
 
                 <button id="toggle-flow-btn" class="text-xs px-3 py-1.5 rounded-xl bg-dark-850 hover:bg-dark-800 text-sky-400 border border-dark-800 hover:border-sky-500/30 font-medium transition flex items-center gap-1.5 shadow-sm">
@@ -728,10 +607,10 @@
                     <button id="tab-signup" class="text-base font-bold pb-2 border-b-2 border-sky-400 text-sky-400 transition">회원가입</button>
                     <button id="tab-login" class="text-base font-semibold pb-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">로그인</button>
                 </div>
-                <!-- Supabase 상태 배지 (초록색 연결 표시만 유지) -->
-                <div id="supabase-status-badge" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5 font-medium select-none">
-                    <span id="supabase-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span id="supabase-status-text">Supabase 연결됨</span>
+                <!-- 인증 상태 배지 -->
+                <div id="supabase-status-badge" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-500/10 text-slate-300 border border-slate-500/20 flex items-center gap-1.5 font-medium select-none">
+                    <span id="supabase-status-dot" class="w-2 h-2 rounded-full bg-slate-400 animate-pulse"></span>
+                    <span id="supabase-status-text">인증 확인 중...</span>
                 </div>
             </div>
 
@@ -948,6 +827,126 @@
                 <button type="button" onclick="closeKeywordScrapModal()" class="px-4 py-2 rounded-xl bg-dark-850 hover:bg-dark-800 text-slate-300 text-xs font-semibold transition">
                     닫기
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 관심 IT분야 3개 이상 스크랩 시 매일 자동 메일 전송 모달 -->
+    <div id="auto-mail-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 hidden transition-opacity">
+        <div class="bg-dark-900 border border-emerald-500/40 rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl relative animate-scale-up space-y-4">
+            <button type="button" onclick="closeAutoMailModal(false)" class="absolute top-5 right-5 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-dark-800 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+            </button>
+
+            <!-- 1단계: 의사 확인 단계 (네 / 아니요) -->
+            <div id="auto-mail-step-ask" class="space-y-4">
+                <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center text-2xl mx-auto shadow-md">
+                    📬
+                </div>
+                <div class="text-center space-y-1.5">
+                    <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        맞춤 AI 뉴스 자동 브리핑
+                    </span>
+                    <h3 class="text-base sm:text-lg font-bold text-white">
+                        <span id="auto-mail-category-name" class="text-emerald-400 font-extrabold"></span> 기사를 3개 이상 스크랩하셨네요!
+                    </h3>
+                    <p class="text-xs text-slate-300 leading-relaxed">
+                        해당 IT 분야의 최신 뉴스를 AI가 매일 요약하여 이메일로 자동 전송해 드릴까요?
+                    </p>
+                </div>
+
+                <div class="p-3 bg-dark-950/70 border border-dark-800 rounded-xl text-center text-xs text-slate-400">
+                    💡 <strong class="text-slate-200">"네"</strong>를 누르시면 전송받을 이메일과 발송 시간을 지정하실 수 있습니다.
+                </div>
+
+                <div class="flex items-center gap-2.5 pt-2">
+                    <button 
+                        type="button" 
+                        onclick="handleAutoMailAnswer(false)" 
+                        class="flex-1 py-2.5 rounded-xl bg-dark-800 hover:bg-dark-750 text-slate-300 font-semibold text-xs transition active:scale-95 border border-dark-700"
+                    >
+                        아니요
+                    </button>
+                    <button 
+                        type="button" 
+                        onclick="handleAutoMailAnswer(true)" 
+                        class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-dark-950 font-bold text-xs shadow-lg shadow-emerald-500/20 transition active:scale-95"
+                    >
+                        네, 받아볼게요! ✨
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2단계: 이메일 및 발송 시간 설정 단계 -->
+            <div id="auto-mail-step-form" class="space-y-4 hidden">
+                <div class="flex items-center gap-3 pb-3 border-b border-dark-800">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center text-lg">
+                        ✉️
+                    </div>
+                    <div>
+                        <h4 class="text-sm font-bold text-white">자동 전송 설정</h4>
+                        <p class="text-[11px] text-slate-400">수신 이메일과 매일 발송 시간을 선택해 주세요.</p>
+                    </div>
+                </div>
+
+                <form id="auto-mail-subscription-form" onsubmit="submitAutoMailSubscription(event)" class="space-y-3.5">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1" for="auto-mail-email-input">
+                            전달받을 이메일 주소 <span class="text-rose-400">*</span>
+                        </label>
+                        <input 
+                            type="email" 
+                            id="auto-mail-email-input" 
+                            required 
+                            placeholder="user@example.com" 
+                            class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition font-mono"
+                        >
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1" for="auto-mail-time-select">
+                            매일 발송 희망 시간 (KST)
+                        </label>
+                        <select 
+                            id="auto-mail-time-select" 
+                            class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition cursor-pointer"
+                        >
+                            <option value="07:00">매일 아침 07:00 (출근 전 모닝 브리핑)</option>
+                            <option value="08:00">매일 아침 08:00</option>
+                            <option value="09:00" selected>매일 아침 09:00 (업무 시작 브리핑)</option>
+                            <option value="12:00">매일 낮 12:00 (점심 브리핑)</option>
+                            <option value="18:00">매일 저녁 18:00 (퇴근길 브리핑)</option>
+                            <option value="21:00">매일 밤 21:00 (취침 전 핵심 정리)</option>
+                        </select>
+                    </div>
+
+                    <div class="p-2.5 bg-dark-950/60 rounded-xl border border-dark-800 text-[11px] text-slate-400 space-y-1">
+                        <div class="flex items-center gap-1.5 text-emerald-400 font-semibold">
+                            <span>✅</span>
+                            <span>설정 완료 시 매일 선택하신 시간에 자동 발송됩니다.</span>
+                        </div>
+                        <p class="text-slate-500">설정은 언제든 스크랩북에서 수정하거나 중지할 수 있습니다.</p>
+                    </div>
+
+                    <div class="flex items-center gap-2 pt-2">
+                        <button 
+                            type="button" 
+                            onclick="closeAutoMailModal(false)" 
+                            class="flex-1 py-2.5 rounded-xl bg-dark-800 hover:bg-dark-750 text-slate-300 font-semibold text-xs transition"
+                        >
+                            취소
+                        </button>
+                        <button 
+                            type="submit" 
+                            id="auto-mail-submit-btn" 
+                            class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-dark-950 font-bold text-xs shadow-lg transition active:scale-95"
+                        >
+                            자동 전송 활성화
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
@@ -1494,6 +1493,11 @@
 
         // 사용자 토큰 가져오기
         async function getAuthToken() {
+            const currentUser = getCurrentUser();
+            if (currentUser && currentUser.type === 'local') {
+                if (currentUser.token) return currentUser.token;
+                if (currentUser.id) return `local-user-${currentUser.id}`;
+            }
             if (supabaseClient) {
                 try {
                     const { data: { session } } = await supabaseClient.auth.getSession();
@@ -1504,9 +1508,8 @@
                     console.error('세션 토큰 조회 오류:', e);
                 }
             }
-            const localUser = getCurrentUser();
-            if (localUser && localUser.id) {
-                return `local-user-${localUser.id}`;
+            if (currentUser && currentUser.id) {
+                return currentUser.token || `local-user-${currentUser.id}`;
             }
             return null;
         }
@@ -1523,6 +1526,10 @@
                 const res = await fetch('/api/user/usage', {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
+                if (res.status === 401) {
+                    applyUserSession(null);
+                    return;
+                }
                 if (res.ok) {
                     const data = await res.json();
                     if (data.usage) {
@@ -2293,23 +2300,69 @@
         const userDisplayName = document.getElementById('user-display-name');
         const logoutBtn = document.getElementById('logout-btn');
 
-        // Supabase 설정 UI 요소
+        // Supabase / 인증 상태 UI 요소
         const supabaseBadge = document.getElementById('supabase-status-badge');
         const supabaseDot = document.getElementById('supabase-status-dot');
         const supabaseText = document.getElementById('supabase-status-text');
+        const headerAuthBadge = document.getElementById('header-auth-status-badge');
+        const headerAuthDot = document.getElementById('header-auth-status-dot');
+        const headerAuthText = document.getElementById('header-auth-status-text');
 
         let supabaseClient = null;
+
+        function setAuthModeBadge(mode) {
+            if (mode === 'supabase') {
+                if (supabaseDot) supabaseDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                if (supabaseText) supabaseText.textContent = 'Supabase 연결됨';
+                if (supabaseBadge) supabaseBadge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5 font-medium select-none';
+                if (headerAuthDot) headerAuthDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                if (headerAuthText) headerAuthText.textContent = 'Supabase 연결됨';
+                if (headerAuthBadge) headerAuthBadge.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium shadow-sm';
+            } else {
+                if (supabaseDot) supabaseDot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-pulse';
+                if (supabaseText) supabaseText.textContent = '로컬 인증 모드';
+                if (supabaseBadge) supabaseBadge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/20 flex items-center gap-1.5 font-medium select-none';
+                if (headerAuthDot) headerAuthDot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-pulse';
+                if (headerAuthText) headerAuthText.textContent = '로컬 인증 모드';
+                if (headerAuthBadge) headerAuthBadge.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-300 text-xs font-medium shadow-sm';
+            }
+        }
+
+        function isSupabaseNetworkError(err) {
+            if (!err) return false;
+            const name = String(err.name || '').toLowerCase();
+            const msg = String(err.message || err || '').toLowerCase();
+            const status = Number(err.status);
+            return (
+                name.includes('retryablefetch') ||
+                status === 0 ||
+                status >= 500 ||
+                msg === '{}' ||
+                msg.includes('failed to fetch') ||
+                msg.includes('networkerror') ||
+                msg.includes('network request failed') ||
+                msg.includes('err_name_not_resolved') ||
+                msg.includes('fetch')
+            );
+        }
+
+        function switchToLocalFallback() {
+            supabaseClient = null;
+            setAuthModeBadge('local');
+        }
 
         async function initSupabase() {
             let sbUrl = '';
             let sbKey = '';
+            let sbAvailable = false;
 
-            // 1. 서버 .env 설정 우선 확인
+            // 1. 서버 .env 및 Supabase 접속 가능 여부 확인
             try {
                 const res = await fetch('/api/config');
                 if (res.ok) {
                     const data = await res.json();
-                    if (data.supabaseUrl && data.supabaseAnonKey) {
+                    sbAvailable = data.supabaseAvailable !== false;
+                    if (sbAvailable && data.supabaseUrl && data.supabaseAnonKey) {
                         sbUrl = data.supabaseUrl;
                         sbKey = data.supabaseAnonKey;
                     }
@@ -2318,18 +2371,10 @@
                 // ignore
             }
 
-            // 2. 서버 설정이 없을 경우 로컬스토리지 fallback
-            if (!sbUrl || !sbKey) {
-                sbUrl = localStorage.getItem('supabase_url') || '';
-                sbKey = localStorage.getItem('supabase_anon_key') || '';
-            }
-
-            if (sbUrl && sbKey && window.supabase) {
+            if (sbAvailable && sbUrl && sbKey && window.supabase) {
                 try {
                     supabaseClient = window.supabase.createClient(sbUrl, sbKey);
-                    if (supabaseDot) supabaseDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-                    if (supabaseText) supabaseText.textContent = 'Supabase 연결됨';
-                    if (supabaseBadge) supabaseBadge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5 font-medium select-none';
+                    setAuthModeBadge('supabase');
 
                     // 현재 세션 확인 및 auth 상태 변화 구독
                     const { data: { session } } = await supabaseClient.auth.getSession();
@@ -2340,6 +2385,9 @@
                             email: session.user.email,
                             type: 'supabase'
                         });
+                    } else if (getCurrentUser() && getCurrentUser().type === 'local') {
+                        refreshUserUsage();
+                        fetchUserScrapbook();
                     }
 
                     supabaseClient.auth.onAuthStateChange((_event, session) => {
@@ -2358,13 +2406,16 @@
                     return;
                 } catch (e) {
                     console.error('Supabase init error:', e);
+                    supabaseClient = null;
                 }
             }
 
-            // Supabase 미설정 시
-            if (supabaseDot) supabaseDot.className = 'w-2 h-2 rounded-full bg-amber-400';
-            if (supabaseText) supabaseText.textContent = 'Supabase 미연결';
-            if (supabaseBadge) supabaseBadge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20 flex items-center gap-1.5 font-medium select-none';
+            // Supabase 미설정 또는 접속 불가 시 로컬 서버 인증 모드 전환
+            switchToLocalFallback();
+            if (getCurrentUser()) {
+                refreshUserUsage();
+                fetchUserScrapbook();
+            }
         }
 
         // 로컬 사용자 저장소 헬퍼
@@ -2518,71 +2569,77 @@
                 submitBtn.textContent = '회원가입 처리 중...';
 
                 try {
-                    // Supabase가 연결되어 있는 경우 Supabase Auth 회원가입 실행
+                    // Supabase가 연결되어 있는 경우 Supabase Auth 회원가입 시도
                     if (supabaseClient) {
-                        const { data, error } = await supabaseClient.auth.signUp({
-                            email,
-                            password,
-                            options: {
-                                data: { full_name: name }
+                        try {
+                            const { data, error } = await supabaseClient.auth.signUp({
+                                email,
+                                password,
+                                options: {
+                                    data: { full_name: name }
+                                }
+                            });
+
+                            if (error) {
+                                if (isSupabaseNetworkError(error)) {
+                                    switchToLocalFallback();
+                                } else {
+                                    showAlert(`[Supabase] ${error.message}`);
+                                    return;
+                                }
+                            } else {
+                                // 이메일 확인 설정에 따른 분기
+                                if (data.session) {
+                                    showAlert('Supabase 계정 생성이 완료되어 로그인되었습니다! 🎉', true);
+                                    const u = {
+                                        id: data.user.id,
+                                        name: name,
+                                        email: data.user.email,
+                                        type: 'supabase'
+                                    };
+                                    logAuthActivity('SIGNUP', u, `Supabase 회원가입 성공 (${name})`);
+                                    applyUserSession(u);
+                                } else {
+                                    showAlert('회원가입 성공! Supabase 가입 인증 이메일을 확인해 주세요. ✉️', true);
+                                    logAuthActivity('SIGNUP_PENDING', { id: data.user?.id, email }, '회원가입 완료(인증 대기)');
+                                }
+
+                                setTimeout(() => closeModal(), 1800);
+                                return;
                             }
-                        });
-
-                        if (error) {
-                            showAlert(`[Supabase] ${error.message}`);
-                            submitBtn.disabled = false;
-                            submitBtn.textContent = '회원가입 완료';
-                            return;
+                        } catch (sbErr) {
+                            if (isSupabaseNetworkError(sbErr)) {
+                                switchToLocalFallback();
+                            } else {
+                                throw sbErr;
+                            }
                         }
+                    }
 
-                        // 이메일 확인 설정에 따른 분기
-                        if (data.session) {
-                            showAlert('Supabase 계정 생성이 완료되어 로그인되었습니다! 🎉', true);
-                            const u = {
-                                id: data.user.id,
-                                name: name,
-                                email: data.user.email,
-                                type: 'supabase'
-                            };
-                            logAuthActivity('SIGNUP', u, `Supabase 회원가입 성공 (${name})`);
-                            applyUserSession(u);
-                        } else {
-                            showAlert('회원가입 성공! Supabase 가입 인증 이메일을 확인해 주세요. ✉️', true);
-                            logAuthActivity('SIGNUP_PENDING', { id: data.user?.id, email }, '회원가입 완료(인증 대기)');
-                        }
-
-                        setTimeout(() => closeModal(), 1800);
+                    // 로컬 서버 인증 DB 회원가입
+                    const res = await fetch('/api/auth/signup', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, email, password })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        showAlert(data.error || '회원가입에 실패했습니다.');
                         return;
                     }
 
-                    // Supabase 미설정 시 로컬 스토리지 Fallback
-                    const users = getUsers();
-                    const existing = users.find(u => u.email === email);
-                    if (existing) {
-                        showAlert('이미 가입된 이메일 주소입니다. 로그인해주세요.');
-                        submitBtn.disabled = false;
-                        submitBtn.textContent = '회원가입 완료';
-                        return;
-                    }
-
-                    const newUser = {
-                        id: 'usr_' + Date.now(),
-                        name,
-                        email,
-                        password,
-                        type: 'local',
-                        createdAt: new Date().toISOString()
+                    const localUser = {
+                        id: data.user.id,
+                        name: data.user.name,
+                        email: data.user.email,
+                        token: data.token,
+                        type: 'local'
                     };
-
-                    users.push(newUser);
-                    saveUsers(users);
-
                     showAlert('회원가입이 성공적으로 완료되었습니다! 자동 로그인됩니다.', true);
-                    logAuthActivity('SIGNUP', newUser, `로컬 회원가입 성공 (${name})`);
                     setTimeout(() => {
-                        applyUserSession({ id: newUser.id, name: newUser.name, email: newUser.email, type: 'local' });
+                        applyUserSession(localUser);
                         closeModal();
-                    }, 800);
+                    }, 700);
                 } catch (err) {
                     showAlert('오류가 발생했습니다: ' + (err.message || err));
                 } finally {
@@ -2592,7 +2649,7 @@
             });
         }
 
-        // 로그인 제출 처리 (Supabase 우선 연동)
+        // 로그인 제출 처리 (Supabase 우선 연동 -> 불가 시 로컬 서버 인증)
         if (loginForm) {
             loginForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
@@ -2606,50 +2663,66 @@
                 submitBtn.textContent = '로그인 중...';
 
                 try {
-                    // Supabase 연결되어 있는 경우 Supabase 로그인 실행
+                    // Supabase 연결되어 있는 경우 Supabase 로그인 시도
                     if (supabaseClient) {
-                        const { data, error } = await supabaseClient.auth.signInWithPassword({
-                            email,
-                            password
-                        });
+                        try {
+                            const { data, error } = await supabaseClient.auth.signInWithPassword({
+                                email,
+                                password
+                            });
 
-                        if (error) {
-                            showAlert(`[Supabase] ${error.message}`);
-                            submitBtn.disabled = false;
-                            submitBtn.textContent = '로그인';
-                            logAuthActivity('LOGIN_FAIL', { email }, `Supabase 로그인 실패: ${error.message}`);
-                            return;
+                            if (error) {
+                                if (isSupabaseNetworkError(error)) {
+                                    switchToLocalFallback();
+                                } else {
+                                    showAlert(`[Supabase] ${error.message}`);
+                                    logAuthActivity('LOGIN_FAIL', { email }, `Supabase 로그인 실패: ${error.message}`);
+                                    return;
+                                }
+                            } else {
+                                showAlert('로그인 성공! 반갑습니다.', true);
+                                const u = {
+                                    id: data.user.id,
+                                    name: data.user.user_metadata?.full_name || data.user.email.split('@')[0],
+                                    email: data.user.email,
+                                    type: 'supabase'
+                                };
+                                logAuthActivity('LOGIN', u, 'Supabase 로그인 성공');
+                                applyUserSession(u);
+
+                                setTimeout(() => closeModal(), 800);
+                                return;
+                            }
+                        } catch (sbErr) {
+                            if (isSupabaseNetworkError(sbErr)) {
+                                switchToLocalFallback();
+                            } else {
+                                throw sbErr;
+                            }
                         }
+                    }
 
-                        showAlert('로그인 성공! 반갑습니다.', true);
-                        const u = {
-                            id: data.user.id,
-                            name: data.user.user_metadata?.full_name || data.user.email.split('@')[0],
-                            email: data.user.email,
-                            type: 'supabase'
-                        };
-                        logAuthActivity('LOGIN', u, 'Supabase 로그인 성공');
-                        applyUserSession(u);
+                    // 로컬 서버 인증 API 호출
+                    const res = await fetch('/api/auth/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email, password })
+                    });
+                    const data = await res.json();
 
-                        setTimeout(() => closeModal(), 800);
+                    if (!res.ok) {
+                        showAlert(data.error || '이메일 또는 비밀번호가 일치하지 않습니다.');
                         return;
                     }
 
-                    // Supabase 미설정 시 로컬 스토리지 확인
-                    const users = getUsers();
-                    const user = users.find(u => u.email === email && u.password === password);
-
-                    if (!user) {
-                        showAlert('이메일 또는 비밀번호가 일치하지 않습니다.');
-                        submitBtn.disabled = false;
-                        submitBtn.textContent = '로그인';
-                        logAuthActivity('LOGIN_FAIL', { email }, '로컬 로그인 비밀번호 불일치');
-                        return;
-                    }
-
-                    showAlert('로그인 성공!', true);
-                    const localU = { id: user.id, name: user.name, email: user.email, type: 'local' };
-                    logAuthActivity('LOGIN', localU, '로컬 계정 로그인 성공');
+                    showAlert('로그인 성공! 반갑습니다.', true);
+                    const localU = {
+                        id: data.user.id,
+                        name: data.user.name,
+                        email: data.user.email,
+                        token: data.token,
+                        type: 'local'
+                    };
                     setTimeout(() => {
                         applyUserSession(localU);
                         closeModal();

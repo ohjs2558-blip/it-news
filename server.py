@@ -3,6 +3,9 @@ import os
 import sys
 import time
 import threading
+import hashlib
+import hmac
+import secrets
 from datetime import datetime, date, timedelta, timezone
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +24,8 @@ from email.mime.text import MIMEText
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
 USAGE_DB_PATH = BASE_DIR / "user_usage.json"
+LOCAL_USERS_DB_PATH = BASE_DIR / "local_users.json"
+LOCAL_AUTH_SECRET_PATH = BASE_DIR / ".local_auth_secret"
 
 # 대한민국 표준시(KST, UTC+9) 타임존 설정
 KST = timezone(timedelta(hours=9))
@@ -681,10 +686,170 @@ def record_user_request(user_id, email, query, client_ip="-"):
 
     return max(0, limit - used)
 
-# ----------------- Supabase 토큰 인증 검증 -----------------
+# ----------------- Supabase 토큰 인증 검증 및 로컬 인증 -----------------
+_supabase_health_lock = threading.Lock()
+_supabase_health_cache = {
+    "key": None,
+    "checked_at": 0.0,
+    "available": False,
+    "reason": ""
+}
+_local_users_lock = threading.Lock()
+
+
+def _get_local_auth_secret():
+    """로컬 인증 토큰 서명을 위한 시크릿 키 반환 (재시작 후에도 유지)."""
+    env_secret = os.environ.get("AUTH_SECRET", "").strip()
+    if env_secret:
+        return env_secret.encode("utf-8")
+    if LOCAL_AUTH_SECRET_PATH.exists():
+        try:
+            saved = LOCAL_AUTH_SECRET_PATH.read_text(encoding="utf-8").strip()
+            if saved:
+                return saved.encode("utf-8")
+        except Exception:
+            pass
+    generated = secrets.token_hex(32)
+    try:
+        LOCAL_AUTH_SECRET_PATH.write_text(generated, encoding="utf-8")
+    except Exception:
+        pass
+    return generated.encode("utf-8")
+
+
+def _hash_password(password, salt_hex=None):
+    """PBKDF2-HMAC-SHA256으로 솔트 포함 비밀번호 해시 생성."""
+    iterations = 120000
+    if not salt_hex:
+        salt_hex = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        bytes.fromhex(salt_hex),
+        iterations
+    )
+    return f"pbkdf2_sha256${iterations}${salt_hex}${dk.hex()}"
+
+
+def _verify_password(password, stored_hash):
+    """저장된 PBKDF2 해시와 입력 비밀번호를 상수 시간 비교."""
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    try:
+        algo, iter_str, salt_hex, hash_hex = stored_hash.split("$", 3)
+        if algo != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            bytes.fromhex(salt_hex),
+            int(iter_str)
+        )
+        return hmac.compare_digest(dk.hex(), hash_hex)
+    except Exception:
+        return False
+
+
+def _issue_local_token(user_id):
+    """사용자 ID에 대한 HMAC 서명 로컬 인증 토큰 발급."""
+    secret = _get_local_auth_secret()
+    sig = hmac.new(secret, user_id.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return f"local-token-{user_id}.{sig}"
+
+
+def _verify_local_token(auth_token):
+    """HMAC 서명 로컬 인증 토큰 검증 후 사용자 ID 반환."""
+    if not auth_token.startswith("local-token-"):
+        return None
+    payload = auth_token[len("local-token-"):]
+    if "." not in payload:
+        return None
+    uid, sig = payload.rsplit(".", 1)
+    if not uid or not sig:
+        return None
+    expected_sig = hmac.new(_get_local_auth_secret(), uid.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    if not hmac.compare_digest(sig, expected_sig):
+        return None
+    return uid
+
+
+def _load_local_users():
+    if not LOCAL_USERS_DB_PATH.exists():
+        return {}
+    try:
+        with open(LOCAL_USERS_DB_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_local_users(users_db):
+    try:
+        with open(LOCAL_USERS_DB_PATH, "w", encoding="utf-8") as f:
+            json.dump(users_db, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"[경고] 로컬 사용자 DB 저장 실패: {e}")
+
+
+def _find_local_user_by_id(uid):
+    users_db = _load_local_users()
+    for email, info in users_db.items():
+        if info.get("id") == uid:
+            return email, info
+    return None, None
+
+
+def _is_withdrawn_record(user_info):
+    if not user_info:
+        return False
+    return bool(user_info.get("is_withdrawn") or user_info.get("role") == "withdrawn")
+
+
+def check_supabase_available(force=False):
+    """설정된 Supabase Auth 엔드포인트가 실제 접속 가능한지 확인 (캐시 적용)."""
+    load_env_file()
+    sb_url, anon_key, _ = get_supabase_config()
+    if not sb_url or not anon_key:
+        return False, "Supabase URL 또는 ANON KEY가 설정되지 않았습니다."
+
+    cache_key = (sb_url, anon_key)
+    now_ts = time.time()
+    with _supabase_health_lock:
+        ttl = 60.0 if _supabase_health_cache["available"] else 30.0
+        if not force and _supabase_health_cache["key"] == cache_key and (now_ts - _supabase_health_cache["checked_at"]) < ttl:
+            return _supabase_health_cache["available"], _supabase_health_cache["reason"]
+
+    available = False
+    reason = ""
+    endpoint = f"{sb_url}/auth/v1/settings"
+    req = urllib.request.Request(endpoint, headers={
+        "apikey": anon_key,
+        "Content-Type": "application/json"
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=3) as res:
+            if res.status == 200:
+                available = True
+            else:
+                reason = f"Supabase 응답 상태 비정상 (HTTP {res.status})"
+    except urllib.error.HTTPError as e:
+        reason = f"Supabase 인증 설정 조회 실패 (HTTP {e.code})"
+    except Exception as e:
+        reason = f"Supabase 서버에 연결할 수 없습니다 ({str(e)})"
+
+    with _supabase_health_lock:
+        _supabase_health_cache.update({
+            "key": cache_key,
+            "checked_at": now_ts,
+            "available": available,
+            "reason": reason
+        })
+    return available, reason
+
+
 def verify_supabase_user(auth_token):
     """
-    Supabase의 /auth/v1/user 엔드포인트를 호출하여 토큰의 유효성을 검증하고 사용자 정보 반환
+    Supabase의 /auth/v1/user 엔드포인트 또는 로컬 인증 토큰으로 사용자 검증
     """
     if not auth_token:
         return None, "인증 토큰이 제공되지 않았습니다."
@@ -699,11 +864,38 @@ def verify_supabase_user(auth_token):
             "role": "admin"
         }, None
 
+    # 서명된 서버 로컬 인증 토큰 확인
+    if auth_token.startswith("local-token-"):
+        uid = _verify_local_token(auth_token)
+        if not uid:
+            return None, "유효하지 않은 로컬 인증 토큰입니다."
+        usage_db = _load_usage_data()
+        if _is_withdrawn_record(usage_db.get(uid)):
+            return None, "탈퇴 처리된 계정입니다."
+        email_key, local_user = _find_local_user_by_id(uid)
+        if not local_user:
+            return None, "존재하지 않거나 삭제된 계정입니다."
+        user_email = local_user.get("email") or email_key or usage_db.get(uid, {}).get("email", "")
+        return {
+            "id": uid,
+            "name": local_user.get("name", ""),
+            "email": user_email,
+            "is_admin": is_admin_email(user_email),
+            "role": "authenticated"
+        }, None
+
     # 로컬 개발/임시 사용자 토큰 지원
     if auth_token.startswith("local-user-"):
         uid = auth_token.replace("local-user-", "")
         usage_db = _load_usage_data()
-        stored_email = usage_db.get(uid, {}).get("email") or f"{uid}@local.test"
+        if _is_withdrawn_record(usage_db.get(uid)):
+            return None, "탈퇴 처리된 계정입니다."
+        _, local_user = _find_local_user_by_id(uid)
+        stored_email = (
+            (local_user or {}).get("email")
+            or usage_db.get(uid, {}).get("email")
+            or f"{uid}@local.test"
+        )
         return {
             "id": uid,
             "email": stored_email,
@@ -1075,12 +1267,14 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             return
 
         if url.path == "/api/config":
-            supabase_url = os.environ.get("SUPABASE_URL", "").strip()
-            supabase_anon_key = os.environ.get("SUPABASE_ANON_KEY", "").strip()
+            sb_ok, sb_reason = check_supabase_available()
+            supabase_url, supabase_anon_key, _ = get_supabase_config()
             _, _, admin_emails = get_admin_config()
             self._send_json({
-                "supabaseUrl": supabase_url,
-                "supabaseAnonKey": supabase_anon_key,
+                "supabaseUrl": supabase_url if sb_ok else "",
+                "supabaseAnonKey": supabase_anon_key if sb_ok else "",
+                "supabaseAvailable": sb_ok,
+                "supabaseReason": "" if sb_ok else sb_reason,
                 "dailyLimit": DEFAULT_DAILY_LIMIT,
                 "adminEmails": admin_emails
             })
@@ -1689,6 +1883,187 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             })
             return
 
+        # ----------------- 로컬 서버 회원가입 및 로그인 API -----------------
+        if url.path == "/api/auth/signup":
+            content_length = int(self.headers.get("Content-Length", 0))
+            try:
+                post_data = json.loads(self.rfile.read(content_length).decode("utf-8")) if content_length > 0 else {}
+            except Exception:
+                self._send_json({"error": "잘못된 요청 형식입니다."}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            name = str(post_data.get("name", "")).strip()
+            email = str(post_data.get("email", "")).strip().lower()
+            password = str(post_data.get("password", ""))
+
+            if not name or not email or not password:
+                self._send_json({"error": "이름, 이메일, 비밀번호를 모두 입력해 주세요."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            if "@" not in email or "." not in email.split("@", 1)[-1]:
+                self._send_json({"error": "올바른 이메일 주소를 입력해 주세요."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            if len(password) < 6:
+                self._send_json({"error": "비밀번호는 최소 6자 이상이어야 합니다."}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            with _local_users_lock:
+                users_db = _load_local_users()
+                if email in users_db:
+                    self._send_json({"error": "이미 가입된 이메일 주소입니다. 로그인해 주세요."}, status=HTTPStatus.CONFLICT)
+                    return
+
+                usage_db = _load_usage_data()
+                existing_uid = None
+                for uid_key, u_info in usage_db.items():
+                    if str(u_info.get("email", "")).strip().lower() == email:
+                        if _is_withdrawn_record(u_info):
+                            self._send_json({"error": "탈퇴 처리된 계정입니다. 다른 이메일로 가입해 주세요."}, status=HTTPStatus.FORBIDDEN)
+                            return
+                        existing_uid = uid_key
+                        break
+
+                uid = existing_uid or f"usr_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
+                now_str = now_kst_str()
+                users_db[email] = {
+                    "id": uid,
+                    "name": name,
+                    "email": email,
+                    "password_hash": _hash_password(password),
+                    "created_at": now_str
+                }
+                _save_local_users(users_db)
+
+                u_info = usage_db.get(uid, {})
+                role = u_info.get("role") or ("admin" if is_admin_email(email) else "user")
+                u_info.update({
+                    "id": uid,
+                    "email": email,
+                    "role": role,
+                    "last_seen": now_str,
+                    "custom_limit": u_info.get("custom_limit", ROLE_DEFAULTS.get(role, DEFAULT_DAILY_LIMIT))
+                })
+                usage_db[uid] = u_info
+                _save_usage_data(usage_db)
+
+            token = _issue_local_token(uid)
+            add_activity_log(
+                user_id=uid,
+                email=email,
+                action="SIGNUP",
+                details=f"로컬 계정 회원가입 성공 ({name})",
+                category="auth",
+                ip=client_ip
+            )
+            self._send_json({
+                "success": True,
+                "token": token,
+                "user": {
+                    "id": uid,
+                    "name": name,
+                    "email": email,
+                    "type": "local",
+                    "isAdmin": is_admin_email(email)
+                }
+            })
+            return
+
+        if url.path == "/api/auth/login":
+            content_length = int(self.headers.get("Content-Length", 0))
+            try:
+                post_data = json.loads(self.rfile.read(content_length).decode("utf-8")) if content_length > 0 else {}
+            except Exception:
+                self._send_json({"error": "잘못된 요청 형식입니다."}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            email = str(post_data.get("email", "")).strip().lower()
+            password = str(post_data.get("password", ""))
+
+            if not email or not password:
+                self._send_json({"error": "이메일과 비밀번호를 입력해 주세요."}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            with _local_users_lock:
+                users_db = _load_local_users()
+                user_rec = users_db.get(email)
+
+            usage_db = _load_usage_data()
+            if not user_rec:
+                has_legacy_record = any(
+                    str(u.get("email", "")).strip().lower() == email and not _is_withdrawn_record(u)
+                    for u in usage_db.values()
+                )
+                add_activity_log(
+                    user_id="-",
+                    email=email,
+                    action="LOGIN_FAIL",
+                    details="로컬 로그인 실패 (등록된 로컬 계정 없음)",
+                    category="auth",
+                    ip=client_ip
+                )
+                if has_legacy_record:
+                    self._send_json({
+                        "error": "현재 로컬 인증 모드로 동작 중이며 이 이메일의 로컬 비밀번호가 아직 등록되지 않았습니다. '회원가입' 탭에서 같은 이메일로 비밀번호를 등록해 주세요.",
+                        "code": "LOCAL_USER_NOT_FOUND"
+                    }, status=HTTPStatus.UNAUTHORIZED)
+                else:
+                    self._send_json({"error": "이메일 또는 비밀번호가 일치하지 않습니다."}, status=HTTPStatus.UNAUTHORIZED)
+                return
+
+            if not _verify_password(password, user_rec.get("password_hash", "")):
+                add_activity_log(
+                    user_id=user_rec.get("id", "-"),
+                    email=email,
+                    action="LOGIN_FAIL",
+                    details="로컬 로그인 비밀번호 불일치",
+                    category="auth",
+                    ip=client_ip
+                )
+                self._send_json({"error": "이메일 또는 비밀번호가 일치하지 않습니다."}, status=HTTPStatus.UNAUTHORIZED)
+                return
+
+            uid = user_rec["id"]
+            u_info = usage_db.get(uid, {})
+            if _is_withdrawn_record(u_info):
+                self._send_json({"error": "탈퇴 처리된 계정입니다."}, status=HTTPStatus.FORBIDDEN)
+                return
+            if u_info.get("is_blocked") or u_info.get("role") == "blocked":
+                self._send_json({"error": "관리자에 의해 이용이 정지된 계정입니다."}, status=HTTPStatus.FORBIDDEN)
+                return
+
+            now_str = now_kst_str()
+            role = u_info.get("role") or ("admin" if is_admin_email(email) else "user")
+            u_info.update({
+                "id": uid,
+                "email": email,
+                "role": role,
+                "last_seen": now_str,
+                "custom_limit": u_info.get("custom_limit", ROLE_DEFAULTS.get(role, DEFAULT_DAILY_LIMIT))
+            })
+            usage_db[uid] = u_info
+            _save_usage_data(usage_db)
+
+            token = _issue_local_token(uid)
+            add_activity_log(
+                user_id=uid,
+                email=email,
+                action="LOGIN",
+                details="로컬 계정 로그인 성공",
+                category="auth",
+                ip=client_ip
+            )
+            self._send_json({
+                "success": True,
+                "token": token,
+                "user": {
+                    "id": uid,
+                    "name": user_rec.get("name") or email.split("@")[0],
+                    "email": email,
+                    "type": "local",
+                    "isAdmin": is_admin_email(email)
+                }
+            })
+            return
+
         # ----------------- 사용자 인증 활동 로그 기록 API -----------------
         if url.path == "/api/auth/log":
             content_length = int(self.headers.get("Content-Length", 0))
@@ -1751,6 +2126,18 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
 
             # 1. Supabase Auth 계정 영구 삭제 시도 (비밀번호 및 로그인 권한 무효화)
             deleted, msg = delete_supabase_user(user_id)
+
+            # 1-1. 로컬 인증 DB에서도 계정 및 비밀번호 해시 영구 삭제
+            with _local_users_lock:
+                users_db = _load_local_users()
+                keys_to_delete = [
+                    k for k, v in users_db.items()
+                    if v.get("id") == user_id or k.lower() == user_email.lower()
+                ]
+                for k in keys_to_delete:
+                    del users_db[k]
+                if keys_to_delete:
+                    _save_local_users(users_db)
 
             # 2. 계정 상태를 'withdrawn'(탈퇴) 상태로 전환하여 로그인 차단 및 이전 이용 기록 보존
             usage_db = _load_usage_data()

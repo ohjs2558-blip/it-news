@@ -7,3 +7,5 @@ reports/
 user_usage.json
 activity_logs.json
 user_scrapbook.json
+local_users.json
+.local_auth_secret
