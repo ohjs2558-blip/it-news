@@ -2660,6 +2660,60 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 })
                 return
 
+        if url.path == "/api/scrapbook/mail-subscription/send-now":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_data = json.loads(self.rfile.read(content_length).decode("utf-8")) if content_length > 0 else {}
+            token = self._extract_token(post_data)
+
+            if not token:
+                self._send_json({"error": "로그인이 필요한 기능입니다."}, status=HTTPStatus.UNAUTHORIZED)
+                return
+
+            user, err = verify_supabase_user(token)
+            if err or not user:
+                self._send_json({"error": err or "인증 실패"}, status=HTTPStatus.UNAUTHORIZED)
+                return
+
+            user_id = user["id"]
+            user_email = user.get("email", "")
+            category = post_data.get("category", "").strip()
+            subs_db = _load_mail_subscriptions()
+            existing_sub = subs_db.get(user_id, {}).get(category, {})
+            email = post_data.get("email", "").strip() or existing_sub.get("email", "").strip() or user_email
+
+            if not category:
+                self._send_json({"error": "요약 메일을 보낼 IT 분야를 지정해 주세요."}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if not email or "@" not in email or "." not in email:
+                self._send_json({"error": "올바른 이메일 주소를 입력해 주세요."}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            articles = fetch_news_articles(category, limit=5)
+            summary = generate_gemini_summary(category, articles)
+            ok, msg = send_news_email(email, category, summary, articles)
+
+            if not ok:
+                self._send_json({"error": msg}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            add_activity_log(
+                user_id=user_id,
+                email=email,
+                action="AUTO_MAIL_SEND_NOW",
+                details=f"[{category}] 지금 바로 요약 메일 발송 완료 (수신: {email})",
+                category="ai",
+                ip=client_ip
+            )
+
+            self._send_json({
+                "success": True,
+                "message": msg,
+                "category": category,
+                "email": email
+            })
+            return
+
         if url.path == "/api/scrapbook/mail-subscription/dismiss":
             content_length = int(self.headers.get("Content-Length", 0))
             post_data = json.loads(self.rfile.read(content_length).decode("utf-8")) if content_length > 0 else {}
@@ -2868,33 +2922,45 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                     if matched_usage_info.get("is_blocked") or matched_usage_info.get("role") == "blocked":
                         self._send_json({"error": "관리자에 의해 이용이 정지된 계정입니다."}, status=HTTPStatus.FORBIDDEN)
                         return
+                    if len(password) < 6:
+                        self._send_json({"error": "비밀번호는 최소 6자 이상이어야 합니다."}, status=HTTPStatus.BAD_REQUEST)
+                        return
+                    # 기존 등록 계정(user_usage.json)이 로컬 인증 DB(local_users.json)에 없으면 입력한 비밀번호로 자동 동기화
+                    now_str = now_kst_str()
+                    uid = matched_usage_uid or f"usr_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
+                    user_rec = {
+                        "id": uid,
+                        "name": matched_usage_info.get("name") or email.split("@")[0],
+                        "email": email,
+                        "password_hash": _hash_password(password),
+                        "created_at": now_str
+                    }
+                    with _local_users_lock:
+                        users_db = _load_local_users()
+                        users_db[email] = user_rec
+                        _save_local_users(users_db)
                     add_activity_log(
-                        user_id=matched_usage_uid or "-",
+                        user_id=uid,
+                        email=email,
+                        action="LOCAL_PASSWORD_SYNC",
+                        details="기존 등록 계정 로컬 비밀번호 자동 등록",
+                        category="auth",
+                        ip=client_ip
+                    )
+                else:
+                    add_activity_log(
+                        user_id="-",
                         email=email,
                         action="LOGIN_FAIL",
-                        details="로컬 로그인 실패 (로컬 비밀번호 미등록 계정)",
+                        details="로그인 차단 (회원가입 및 관리자 페이지 미등록 계정)",
                         category="auth",
                         ip=client_ip
                     )
                     self._send_json({
-                        "error": "이 이메일의 비밀번호가 아직 등록되지 않았습니다. '회원가입' 탭에서 같은 이메일로 비밀번호를 등록해 주세요.",
-                        "code": "LOCAL_USER_NOT_FOUND"
+                        "error": "회원가입 후 관리자 페이지에 등록된 계정만 로그인할 수 있습니다. 먼저 '회원가입'을 진행해 주세요.",
+                        "code": "SIGNUP_REQUIRED"
                     }, status=HTTPStatus.UNAUTHORIZED)
                     return
-
-                add_activity_log(
-                    user_id="-",
-                    email=email,
-                    action="LOGIN_FAIL",
-                    details="로그인 차단 (회원가입 및 관리자 페이지 미등록 계정)",
-                    category="auth",
-                    ip=client_ip
-                )
-                self._send_json({
-                    "error": "회원가입 후 관리자 페이지에 등록된 계정만 로그인할 수 있습니다. 먼저 '회원가입'을 진행해 주세요.",
-                    "code": "SIGNUP_REQUIRED"
-                }, status=HTTPStatus.UNAUTHORIZED)
-                return
 
             if not _verify_password(password, user_rec.get("password_hash", "")):
                 add_activity_log(
