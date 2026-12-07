@@ -54,12 +54,14 @@ SCRAPBOOK_DB_PATH = BASE_DIR / "user_scrapbook.json"
 AUTO_MAIL_SUBSCRIPTIONS_PATH = BASE_DIR / "auto_mail_subscriptions.json"
 OPS_CHECK_HISTORY_PATH = BASE_DIR / "ops_check_history.json"
 PLAYWRIGHT_CHECK_HISTORY_PATH = BASE_DIR / "playwright_check_history.json"
+AUTO_HEAL_HISTORY_PATH = BASE_DIR / "auto_heal_history.json"
 OPS_CHECK_INTERVAL_SECONDS = 1800  # 30분마다 SKILL.md 기반 자동 점검
 REPORTS_DIR = BASE_DIR / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 _ops_check_lock = threading.Lock()
 _playwright_check_lock = threading.Lock()
+_auto_heal_lock = threading.Lock()
 _server_listen_port = 8000
 _ops_scheduler_state = {
     "enabled": True,
@@ -958,6 +960,184 @@ def run_playwright_e2e_check(target="local", trigger="manual", log_user_id="syst
             "elapsedMs": elapsed_ms,
         }
 
+
+def _load_auto_heal_history():
+    if not AUTO_HEAL_HISTORY_PATH.exists():
+        return []
+    try:
+        data = json.loads(AUTO_HEAL_HISTORY_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_auto_heal_history(history):
+    try:
+        AUTO_HEAL_HISTORY_PATH.write_text(
+            json.dumps(history[:30], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception as e:
+        print(f"[경고] 자동 복구 이력 저장 실패: {e}")
+
+
+def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_user_id="system", log_email="admin@itnews.local", ip="-"):
+    """
+    점검 오류 감지 시 자동 자가 복구(Self-Healing) 수행:
+    1) 누락/손상된 운영 JSON 저장소 백업 및 정상 구조 복원
+    2) index.html <-> news.html 동기화 및 reports 디렉토리 보장
+    3) .env 재로드 및 Supabase 연결 상태 캐시 갱신
+    4) Render 라이브 헬스 슬립/콜드 스타트 재시도 프로브
+    5) SKILL.md 점검 및 선택적 Playwright 재검증 수행
+    """
+    issues_input = [str(i)[:200] for i in (issues or []) if str(i).strip()]
+    fixed_actions = []
+    manual_required = []
+
+    # 1. 운영 JSON 저장소 무결성 복구
+    json_defaults = {
+        "user_usage.json": {},
+        "local_users.json": {},
+        "user_scrapbook.json": {},
+        "auto_mail_subscriptions.json": {},
+        "activity_logs.json": [],
+    }
+    ts_tag = now_kst().strftime("%Y%m%d_%H%M%S")
+    for fname, default_val in json_defaults.items():
+        fpath = BASE_DIR / fname
+        expected_type = type(default_val)
+        if not fpath.exists():
+            try:
+                fpath.write_text(json.dumps(default_val, ensure_ascii=False, indent=2), encoding="utf-8")
+                fixed_actions.append(f"누락된 운영 저장소 '{fname}' 자동 생성 및 초기화")
+            except Exception as e:
+                manual_required.append(f"'{fname}' 생성 실패: {e}")
+            continue
+
+        try:
+            parsed = json.loads(fpath.read_text(encoding="utf-8"))
+            if not isinstance(parsed, expected_type):
+                raise ValueError(f"예상 타입({expected_type.__name__})과 다름")
+        except Exception as e:
+            bak_path = BASE_DIR / f"{fname}.corrupt.{ts_tag}.bak"
+            try:
+                bak_path.write_bytes(fpath.read_bytes())
+                fpath.write_text(json.dumps(default_val, ensure_ascii=False, indent=2), encoding="utf-8")
+                fixed_actions.append(f"손상된 '{fname}'을 '{bak_path.name}'으로 백업 후 정상 JSON으로 복구 ({e})")
+            except Exception as repair_err:
+                manual_required.append(f"'{fname}' JSON 복구 실패: {repair_err}")
+
+    # 2. reports 디렉토리 및 index.html <-> news.html 동기화
+    try:
+        REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    except Exception as e:
+        manual_required.append(f"reports 디렉토리 생성 실패: {e}")
+
+    idx_path = BASE_DIR / "index.html"
+    news_path = BASE_DIR / "news.html"
+    try:
+        if idx_path.exists():
+            idx_bytes = idx_path.read_bytes()
+            if (not news_path.exists()) or (news_path.read_bytes() != idx_bytes):
+                news_path.write_bytes(idx_bytes)
+                fixed_actions.append("index.html 기준으로 news.html 정적 페이지 자동 동기화")
+        elif news_path.exists():
+            idx_path.write_bytes(news_path.read_bytes())
+            fixed_actions.append("news.html 기준으로 누락된 index.html 복구")
+        else:
+            manual_required.append("index.html 및 news.html 파일이 모두 누락되어 수동 복구가 필요합니다.")
+    except Exception as e:
+        manual_required.append(f"HTML 페이지 동기화 오류: {e}")
+
+    # 3. 환경변수 재로드 및 Supabase 캐시 갱신
+    load_env_file()
+    api_key, _ = get_gemini_config()
+    if not api_key:
+        manual_required.append("GEMINI_API_KEY가 설정되지 않았습니다 (.env 또는 Render 환경변수 확인 필요).")
+
+    sb_ok, sb_reason = check_supabase_available(force=True)
+    if not sb_ok:
+        fixed_actions.append(f"Supabase 미응답 감지 -> 로컬 인증 폴백 모드 유지 확인 ({sb_reason})")
+
+    # 4. Render 라이브 헬스 슬립/콜드 스타트 복구 재시도
+    render_ok = False
+    render_status = 0
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request("https://it-news-gemini.onrender.com/health")
+            with urllib.request.urlopen(req, timeout=5) as res:
+                render_status = res.status
+                render_ok = (res.status == 200)
+                if render_ok:
+                    if attempt > 0:
+                        fixed_actions.append("Render 라이브 서버 슬립 상태 웨이크업 재시도로 HTTP 200 복구 확인")
+                    break
+        except Exception:
+            if attempt == 0:
+                time.sleep(3)
+    if not render_ok:
+        manual_required.append(f"Render 라이브 헬스 응답 이상(상태: {render_status or '연결 불가'}) - Render 대시보드/배포 로그 확인 필요")
+
+    # 5. SKILL.md 파일 존재 확인
+    for slug in ("newsweb-live-check", "supabase-newsweb-ops-check"):
+        sp = BASE_DIR / ".agents" / "skills" / slug / "SKILL.md"
+        if not sp.exists():
+            manual_required.append(f".agents/skills/{slug}/SKILL.md 파일이 누락되었습니다.")
+
+    # 6. 재검증 수행
+    ops_result = run_ops_check_suite(target="all", trigger=f"heal_{trigger}", record_history=True)
+    pw_result = None
+    if recheck_playwright and is_playwright_available():
+        pw_result = run_playwright_e2e_check(
+            target="local",
+            trigger=f"heal_{trigger}",
+            log_user_id=log_user_id,
+            log_email=log_email,
+            ip=ip,
+        )
+
+    ops_history = (ops_result.get("autoCheck") or {}).get("history") or []
+    ops_ok = bool(ops_history[0].get("overallOk")) if ops_history else True
+    pw_ok = None
+    if pw_result and pw_result.get("entry"):
+        pw_ok = bool(pw_result["entry"].get("overallOk"))
+
+    report = {
+        "healedAt": now_kst_str(),
+        "trigger": trigger,
+        "issuesInput": issues_input,
+        "fixedActions": fixed_actions,
+        "manualRequired": manual_required,
+        "fixedCount": len(fixed_actions),
+        "manualCount": len(manual_required),
+        "opsOk": ops_ok,
+        "playwrightOk": pw_ok,
+        "recovered": (len(manual_required) == 0) and ops_ok and (pw_ok is not False),
+    }
+
+    with _auto_heal_lock:
+        heal_history = _load_auto_heal_history()
+        heal_history.insert(0, report)
+        heal_history = heal_history[:30]
+        _save_auto_heal_history(heal_history)
+
+    add_activity_log(
+        user_id=log_user_id,
+        email=log_email,
+        action="AUTO_HEAL",
+        details=f"[자동 복구/{trigger}] 복구 {len(fixed_actions)}건 · 수동확인 {len(manual_required)}건",
+        category="admin",
+        ip=ip,
+    )
+
+    return {
+        "success": True,
+        "report": report,
+        "opsResult": ops_result,
+        "playwrightResult": pw_result,
+        "history": heal_history[:10],
+    }
+
 def _start_ops_check_background_scheduler():
     """30분마다 SKILL.md 기반 뉴스웹 라이브 및 Supabase 운영 상태를 자동 점검하는 백그라운드 데몬"""
     def _ops_loop():
@@ -984,10 +1164,33 @@ def _start_ops_check_background_scheduler():
                     details=f"[30분 SKILL.md 자동점검] 라이브: {live_txt} · 인증모드: {auth_txt}",
                     category="admin",
                 )
+                pw_res = None
                 if is_playwright_available():
-                    run_playwright_e2e_check(
+                    pw_res = run_playwright_e2e_check(
                         target="local",
                         trigger="auto_30m",
+                        log_user_id="system",
+                        log_email="scheduler@itnews.local",
+                    )
+
+                # 실제 장애(JSON 손상/누락, Render 미응답, Gemini 키 누락, Playwright 실패) 감지 시 자동 복구 실행
+                detected_issues = []
+                storage_files = sc.get("storageFiles") or {}
+                for fn, info in storage_files.items():
+                    if (not info.get("exists")) or (not info.get("validJson")):
+                        detected_issues.append(f"저장소 오류: {fn}")
+                if lc and not lc.get("hasGeminiKey"):
+                    detected_issues.append("GEMINI_API_KEY 미설정")
+                if probe and not probe.get("ok"):
+                    detected_issues.append(f"Render 헬스 오류({probe.get('status') or probe.get('error', '연결실패')})")
+                if pw_res and pw_res.get("entry") and not pw_res["entry"].get("overallOk"):
+                    detected_issues.append("Playwright E2E 점검 실패")
+
+                if detected_issues:
+                    run_auto_heal(
+                        trigger="auto_30m",
+                        issues=detected_issues,
+                        recheck_playwright=bool(pw_res),
                         log_user_id="system",
                         log_email="scheduler@itnews.local",
                     )
@@ -2054,6 +2257,22 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             })
             return
 
+        if url.path == "/api/admin/auto-heal":
+            token = self._extract_token()
+            admin_user, err = self._require_admin(token)
+            if err:
+                self._send_json({"error": err}, status=HTTPStatus.FORBIDDEN)
+                return
+
+            with _auto_heal_lock:
+                heal_history = _load_auto_heal_history()
+            self._send_json({
+                "success": True,
+                "latest": heal_history[0] if heal_history else None,
+                "history": heal_history[:10],
+            })
+            return
+
         if url.path == "/api/admin/reports":
             token = self._extract_token()
             admin_user, err = self._require_admin(token)
@@ -2963,6 +3182,32 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             )
             status_code = HTTPStatus.OK if res_data.get("success", True) else HTTPStatus.INTERNAL_SERVER_ERROR
             self._send_json(res_data, status=status_code)
+            return
+
+        # ----------------- 관리자 오류 감지 자동 복구(Self-Healing) 실행 -----------------
+        if url.path == "/api/admin/auto-heal":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_data = json.loads(self.rfile.read(content_length).decode("utf-8")) if content_length > 0 else {}
+
+            token = self._extract_token(post_data)
+            admin_user, err = self._require_admin(token)
+            if err:
+                self._send_json({"error": err}, status=HTTPStatus.FORBIDDEN)
+                return
+
+            trigger = str(post_data.get("trigger", "manual")).strip()
+            issues = post_data.get("issues") or []
+            recheck_pw = bool(post_data.get("recheckPlaywright", True))
+
+            heal_res = run_auto_heal(
+                trigger=trigger,
+                issues=issues,
+                recheck_playwright=recheck_pw,
+                log_user_id=admin_user.get("id", "admin"),
+                log_email=admin_user.get("email", "admin"),
+                ip=client_ip,
+            )
+            self._send_json(heal_res)
             return
 
         # ----------------- 관리자 사용자 권한 및 설정 변경 -----------------

@@ -12,3 +12,4 @@ local_users.json
 ops_check_history.json
 admin_credentials.json
 playwright_check_history.json
+auto_heal_history.json
