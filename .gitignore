@@ -10,3 +10,4 @@ user_scrapbook.json
 local_users.json
 .local_auth_secret
 ops_check_history.json
+admin_credentials.json

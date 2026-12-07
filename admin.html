@@ -63,6 +63,9 @@
                 <a href="/" class="text-xs px-3.5 py-1.5 rounded-xl bg-dark-850 hover:bg-dark-800 text-slate-300 hover:text-white border border-dark-800 font-medium transition flex items-center gap-1.5">
                     <span>메인 서비스로 가기</span>
                 </a>
+                <button id="open-admin-pw-btn" type="button" class="text-xs px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition font-medium">
+                    🔑 관리자 비밀번호 변경
+                </button>
                 <button id="admin-logout-btn" class="text-xs px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition font-medium">
                     로그아웃
                 </button>
@@ -100,6 +103,76 @@
             <div class="text-center pt-2">
                 <a href="/" class="text-xs text-slate-500 hover:text-slate-300 underline">메인 서비스로 돌아가기</a>
             </div>
+        </div>
+    </div>
+
+    <!-- 관리자 본인 비밀번호 변경 모달 -->
+    <div id="admin-password-modal" class="hidden fixed inset-0 z-50 bg-dark-950/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-dark-900 border border-dark-850 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-dark-850 pb-3">
+                <div>
+                    <h3 class="text-base font-bold text-white">🔑 관리자 비밀번호 변경</h3>
+                    <p class="text-[11px] text-slate-400 mt-0.5">변경 시 기존 관리자 세션 토큰은 무효화되고 새 토큰이 발급됩니다.</p>
+                </div>
+                <button type="button" onclick="closeAdminPasswordModal()" class="text-slate-400 hover:text-white text-sm px-2 py-1">✕</button>
+            </div>
+
+            <div id="admin-pw-alert" class="hidden p-3 rounded-xl text-xs"></div>
+
+            <form id="admin-pw-form" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1" for="admin-current-pw">현재 비밀번호</label>
+                    <input type="password" id="admin-current-pw" required placeholder="현재 관리자 비밀번호" class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1" for="admin-new-pw">새 비밀번호 (6자 이상)</label>
+                    <input type="password" id="admin-new-pw" required minlength="6" placeholder="새 비밀번호 입력" class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1" for="admin-confirm-pw">새 비밀번호 확인</label>
+                    <input type="password" id="admin-confirm-pw" required minlength="6" placeholder="새 비밀번호 다시 입력" class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeAdminPasswordModal()" class="px-4 py-2 rounded-xl bg-dark-850 hover:bg-dark-800 text-slate-300 text-xs font-semibold transition">취소</button>
+                    <button type="submit" id="admin-pw-submit-btn" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-dark-950 text-xs font-bold transition">변경 저장</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 사용자 계정 비밀번호 변경 모달 -->
+    <div id="user-password-modal" class="hidden fixed inset-0 z-50 bg-dark-950/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-dark-900 border border-dark-850 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-dark-850 pb-3">
+                <div>
+                    <h3 class="text-base font-bold text-white">🔐 사용자 비밀번호 변경</h3>
+                    <p class="text-[11px] text-slate-400 mt-0.5">로컬 인증 DB 또는 Supabase Admin API에 즉시 반영됩니다.</p>
+                </div>
+                <button type="button" onclick="closeUserPasswordModal()" class="text-slate-400 hover:text-white text-sm px-2 py-1">✕</button>
+            </div>
+
+            <div class="p-3 rounded-xl bg-dark-950/70 border border-dark-800 text-xs space-y-1">
+                <div class="text-slate-400">대상 계정: <strong id="user-pw-target-email" class="text-sky-300 font-mono">-</strong></div>
+                <div class="text-[11px] text-slate-500 font-mono truncate">ID: <span id="user-pw-target-id">-</span></div>
+            </div>
+
+            <div id="user-pw-alert" class="hidden p-3 rounded-xl text-xs"></div>
+
+            <form id="user-pw-form" class="space-y-3">
+                <input type="hidden" id="user-pw-uid-input">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1" for="user-new-pw">새 비밀번호 (6자 이상)</label>
+                    <input type="password" id="user-new-pw" required minlength="6" placeholder="새 비밀번호 입력" class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1" for="user-confirm-pw">새 비밀번호 확인</label>
+                    <input type="password" id="user-confirm-pw" required minlength="6" placeholder="새 비밀번호 다시 입력" class="w-full bg-dark-950 border border-dark-800 rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500">
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeUserPasswordModal()" class="px-4 py-2 rounded-xl bg-dark-850 hover:bg-dark-800 text-slate-300 text-xs font-semibold transition">취소</button>
+                    <button type="submit" id="user-pw-submit-btn" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-dark-950 text-xs font-bold transition">비밀번호 재설정</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -800,12 +873,13 @@
                 if (!res.ok) throw new Error('사용자 목록 조회 실패');
                 const { users } = await res.json();
 
+                window._adminUsersCache = users || [];
                 if (!users || users.length === 0) {
                     tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-500">등록된 사용자 활동 기록이 없습니다.</td></tr>`;
                     return;
                 }
 
-                tbody.innerHTML = users.map(user => {
+                tbody.innerHTML = users.map((user, idx) => {
                     const userRole = (user.role || 'user').toLowerCase();
                     const isWithdrawn = user.isWithdrawn || userRole === 'withdrawn';
 
@@ -857,6 +931,11 @@
                                 <button onclick="changeLimit('${user.id}', ${user.limit})" class="px-2 py-1 rounded-lg bg-dark-800 hover:bg-dark-700 text-amber-400 border border-dark-750 font-medium transition" title="일일 한도 직접 변경">
                                     한도 직접입력
                                 </button>
+                                ${isWithdrawn ? '' : `
+                                <button onclick="openUserPasswordModal(${idx})" class="px-2 py-1 rounded-lg bg-dark-800 hover:bg-dark-700 text-emerald-400 border border-dark-750 font-medium transition" title="이 사용자 계정의 비밀번호 변경">
+                                    비밀번호 변경
+                                </button>
+                                `}
                             </td>
                         </tr>
                     `;
@@ -944,6 +1023,12 @@
                             break;
                         case 'OPS_AUTO_CHECK':
                             actionBadge = '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold text-[10px]">SKILL자동점검</span>';
+                            break;
+                        case 'ADMIN_PASSWORD_CHANGE':
+                            actionBadge = '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold text-[10px]">관리자비번변경</span>';
+                            break;
+                        case 'USER_PASSWORD_CHANGE':
+                            actionBadge = '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold text-[10px]">회원비번변경</span>';
                             break;
                         default:
                             actionBadge = `<span class="px-2 py-0.5 rounded-full bg-dark-850 text-slate-400 text-[10px]">${escapeHtml(l.action)}</span>`;
@@ -1084,6 +1169,148 @@
             if (!text) return '';
             const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
             return String(text).replace(/[&<>"']/g, function(m) { return map[m]; });
+        }
+
+        function showModalAlert(el, msg, isSuccess) {
+            if (!el) return;
+            el.className = isSuccess
+                ? 'p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs'
+                : 'p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs';
+            el.textContent = msg;
+            el.classList.remove('hidden');
+        }
+
+        // 관리자 비밀번호 변경 모달 제어
+        const adminPwModal = document.getElementById('admin-password-modal');
+        const adminPwForm = document.getElementById('admin-pw-form');
+        const adminPwAlert = document.getElementById('admin-pw-alert');
+        const openAdminPwBtn = document.getElementById('open-admin-pw-btn');
+
+        function openAdminPasswordModal() {
+            if (!adminPwModal) return;
+            if (adminPwForm) adminPwForm.reset();
+            if (adminPwAlert) adminPwAlert.classList.add('hidden');
+            adminPwModal.classList.remove('hidden');
+        }
+
+        function closeAdminPasswordModal() {
+            if (adminPwModal) adminPwModal.classList.add('hidden');
+        }
+
+        if (openAdminPwBtn) {
+            openAdminPwBtn.addEventListener('click', openAdminPasswordModal);
+        }
+
+        if (adminPwForm) {
+            adminPwForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                if (!adminToken) return;
+                const currentPassword = document.getElementById('admin-current-pw').value.trim();
+                const newPassword = document.getElementById('admin-new-pw').value.trim();
+                const confirmPassword = document.getElementById('admin-confirm-pw').value.trim();
+
+                if (newPassword.length < 6) {
+                    showModalAlert(adminPwAlert, '새 비밀번호는 최소 6자 이상이어야 합니다.', false);
+                    return;
+                }
+                if (newPassword !== confirmPassword) {
+                    showModalAlert(adminPwAlert, '새 비밀번호와 확인 비밀번호가 일치하지 않습니다.', false);
+                    return;
+                }
+
+                const submitBtn = document.getElementById('admin-pw-submit-btn');
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    const res = await fetch('/api/admin/change-password', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${adminToken}`
+                        },
+                        body: JSON.stringify({ currentPassword, newPassword, confirmPassword })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        showModalAlert(adminPwAlert, data.error || '비밀번호 변경에 실패했습니다.', false);
+                        return;
+                    }
+                    if (data.token) {
+                        adminToken = data.token;
+                        localStorage.setItem('it_news_admin_token', adminToken);
+                    }
+                    showModalAlert(adminPwAlert, data.message || '관리자 비밀번호가 변경되었습니다.', true);
+                    loadLogs();
+                    setTimeout(() => closeAdminPasswordModal(), 900);
+                } catch (err) {
+                    showModalAlert(adminPwAlert, '통신 오류: ' + err.message, false);
+                } finally {
+                    if (submitBtn) submitBtn.disabled = false;
+                }
+            });
+        }
+
+        // 사용자 비밀번호 변경 모달 제어
+        const userPwModal = document.getElementById('user-password-modal');
+        const userPwForm = document.getElementById('user-pw-form');
+        const userPwAlert = document.getElementById('user-pw-alert');
+
+        window.openUserPasswordModal = function(userIndex) {
+            const target = (window._adminUsersCache || [])[userIndex];
+            if (!target || !userPwModal) return;
+            if (userPwForm) userPwForm.reset();
+            if (userPwAlert) userPwAlert.classList.add('hidden');
+            document.getElementById('user-pw-uid-input').value = target.id || '';
+            document.getElementById('user-pw-target-email').textContent = target.email || '-';
+            document.getElementById('user-pw-target-id').textContent = target.id || '-';
+            userPwModal.classList.remove('hidden');
+        };
+
+        window.closeUserPasswordModal = function() {
+            if (userPwModal) userPwModal.classList.add('hidden');
+        };
+
+        if (userPwForm) {
+            userPwForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                if (!adminToken) return;
+                const userId = document.getElementById('user-pw-uid-input').value.trim();
+                const newPassword = document.getElementById('user-new-pw').value.trim();
+                const confirmPassword = document.getElementById('user-confirm-pw').value.trim();
+
+                if (newPassword.length < 6) {
+                    showModalAlert(userPwAlert, '새 비밀번호는 최소 6자 이상이어야 합니다.', false);
+                    return;
+                }
+                if (newPassword !== confirmPassword) {
+                    showModalAlert(userPwAlert, '새 비밀번호와 확인 비밀번호가 일치하지 않습니다.', false);
+                    return;
+                }
+
+                const submitBtn = document.getElementById('user-pw-submit-btn');
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    const res = await fetch('/api/admin/update-user', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${adminToken}`
+                        },
+                        body: JSON.stringify({ userId, action: 'change_password', newPassword, confirmPassword })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        showModalAlert(userPwAlert, data.error || '사용자 비밀번호 변경에 실패했습니다.', false);
+                        return;
+                    }
+                    showModalAlert(userPwAlert, data.message || '사용자 비밀번호가 변경되었습니다.', true);
+                    loadLogs();
+                    setTimeout(() => closeUserPasswordModal(), 900);
+                } catch (err) {
+                    showModalAlert(userPwAlert, '통신 오류: ' + err.message, false);
+                } finally {
+                    if (submitBtn) submitBtn.disabled = false;
+                }
+            });
         }
 
         if (refreshBtn) {

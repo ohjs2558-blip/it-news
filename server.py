@@ -26,6 +26,7 @@ ENV_PATH = BASE_DIR / ".env"
 USAGE_DB_PATH = BASE_DIR / "user_usage.json"
 LOCAL_USERS_DB_PATH = BASE_DIR / "local_users.json"
 LOCAL_AUTH_SECRET_PATH = BASE_DIR / ".local_auth_secret"
+ADMIN_CREDENTIALS_PATH = BASE_DIR / "admin_credentials.json"
 
 # 대한민국 표준시(KST, UTC+9) 타임존 설정
 KST = timezone(timedelta(hours=9))
@@ -936,6 +937,78 @@ _supabase_health_cache = {
     "reason": ""
 }
 _local_users_lock = threading.Lock()
+_admin_credentials_lock = threading.Lock()
+
+
+def _load_admin_credentials():
+    """저장된 관리자 비밀번호 재정의 정보 로드."""
+    if not ADMIN_CREDENTIALS_PATH.exists():
+        return {}
+    try:
+        data = json.loads(ADMIN_CREDENTIALS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_admin_credentials(data):
+    """관리자 비밀번호 재정의 정보 저장."""
+    ADMIN_CREDENTIALS_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _verify_admin_password(password):
+    """저장된 관리자 해시 또는 환경변수 ADMIN_PASSWORD 검증."""
+    if not password:
+        return False
+    with _admin_credentials_lock:
+        creds = _load_admin_credentials()
+    if creds.get("password_hash"):
+        return _verify_password(password, creds["password_hash"])
+    _, admin_pw, _ = get_admin_config()
+    return hmac.compare_digest(password, admin_pw)
+
+
+def _issue_admin_session_token(admin_username, epoch=None):
+    """관리자 세션용 HMAC 서명 토큰 발급."""
+    if epoch is None:
+        with _admin_credentials_lock:
+            epoch = int(_load_admin_credentials().get("token_epoch", 0))
+    payload = f"{admin_username}:{epoch}"
+    sig = hmac.new(_get_local_auth_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return f"admin-session-{admin_username}.{epoch}.{sig}"
+
+
+def _verify_admin_session_token(auth_token):
+    """관리자 세션 토큰 검증 (HMAC 세션 토큰 및 기존 env 토큰 호환)."""
+    admin_user, admin_pw, _ = get_admin_config()
+    with _admin_credentials_lock:
+        creds = _load_admin_credentials()
+    has_override = bool(creds.get("password_hash"))
+    current_epoch = int(creds.get("token_epoch", 0))
+
+    if auth_token.startswith("admin-session-"):
+        body = auth_token[len("admin-session-"):]
+        parts = body.rsplit(".", 2)
+        if len(parts) != 3:
+            return False
+        uname, epoch_str, sig = parts
+        try:
+            token_epoch = int(epoch_str)
+        except ValueError:
+            return False
+        if uname.lower() != admin_user.lower() or token_epoch != current_epoch:
+            return False
+        expected_sig = hmac.new(
+            _get_local_auth_secret(),
+            f"{uname}:{token_epoch}".encode("utf-8"),
+            hashlib.sha256
+        ).hexdigest()[:32]
+        return hmac.compare_digest(sig, expected_sig)
+
+    # 비밀번호 변경 이력이 없는 초기 상태에서는 기존 토큰 포맷도 호환 허용
+    if not has_override and auth_token == f"admin-token-{admin_user}-{admin_pw}":
+        return True
+    return False
 
 
 def _get_local_auth_secret():
@@ -1096,8 +1169,8 @@ def verify_supabase_user(auth_token):
         return None, "인증 토큰이 제공되지 않았습니다."
 
     # 관리자 세션 토큰 확인
-    admin_user, admin_pw, _ = get_admin_config()
-    if auth_token == f"admin-token-{admin_user}-{admin_pw}":
+    admin_user, _, _ = get_admin_config()
+    if _verify_admin_session_token(auth_token):
         return {
             "id": f"admin_{admin_user}",
             "email": f"{admin_user}@itnews.internal",
@@ -1198,6 +1271,81 @@ def delete_supabase_user(user_id):
     except Exception as e:
         # 서비스 롤 키가 없거나 권한 부족 시에도 로컬 데이터는 영구 삭제되므로 경고만 기록
         return False, f"Supabase Auth 삭제 경고: {str(e)}"
+
+
+def admin_update_user_password(target_user_id, target_email, new_password):
+    """관리자가 사용자 비밀번호를 변경 (로컬 인증 DB 및/또는 Supabase Admin API 반영)."""
+    clean_email = (target_email or "").strip().lower()
+    updated_local = False
+    updated_supabase = False
+    notes = []
+
+    sb_ok, _ = check_supabase_available()
+    sb_url, _, service_role_key = get_supabase_config()
+
+    # 1. 로컬 인증 DB(local_users.json) 비밀번호 갱신 (또는 로컬 폴백 모드 시 레코드 생성)
+    with _local_users_lock:
+        users_db = _load_local_users()
+        matched_key = None
+        for key, rec in users_db.items():
+            if rec.get("id") == target_user_id or (clean_email and key.lower() == clean_email):
+                matched_key = key
+                break
+
+        if matched_key:
+            users_db[matched_key]["password_hash"] = _hash_password(new_password)
+            users_db[matched_key]["updated_at"] = now_kst_str()
+            _save_local_users(users_db)
+            updated_local = True
+            notes.append("로컬 인증 DB 갱신")
+        elif (not sb_ok) and clean_email and "@" in clean_email:
+            users_db[clean_email] = {
+                "id": target_user_id,
+                "name": clean_email.split("@", 1)[0],
+                "email": clean_email,
+                "password_hash": _hash_password(new_password),
+                "created_at": now_kst_str(),
+                "updated_at": now_kst_str(),
+            }
+            _save_local_users(users_db)
+            updated_local = True
+            notes.append("로컬 인증 계정 등록 및 비밀번호 설정")
+
+    # 2. Supabase Auth 연결 시 Admin API로 비밀번호 변경 시도
+    is_local_only_id = target_user_id.startswith("usr_") or target_user_id.startswith("local-")
+    if sb_ok and sb_url and not is_local_only_id:
+        if service_role_key:
+            endpoint = f"{sb_url}/auth/v1/admin/users/{target_user_id}"
+            req = urllib.request.Request(
+                endpoint,
+                data=json.dumps({"password": new_password}).encode("utf-8"),
+                method="PUT",
+                headers={
+                    "Authorization": f"Bearer {service_role_key}",
+                    "apikey": service_role_key,
+                    "Content-Type": "application/json",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=5) as res:
+                    if 200 <= res.status < 300:
+                        updated_supabase = True
+                        notes.append("Supabase Auth 비밀번호 변경")
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8", errors="replace")[:200]
+                if not updated_local:
+                    return False, f"Supabase 비밀번호 변경 실패 (HTTP {e.code}): {err_body}"
+                notes.append(f"Supabase 반영 실패(HTTP {e.code})")
+            except Exception as e:
+                if not updated_local:
+                    return False, f"Supabase 연결 오류: {str(e)}"
+        elif not updated_local:
+            return False, "Supabase Auth 계정의 비밀번호를 변경하려면 서버에 SUPABASE_SERVICE_ROLE_KEY 설정이 필요합니다."
+
+    if not updated_local and not updated_supabase:
+        return False, "비밀번호를 변경할 수 있는 인증 계정을 찾을 수 없습니다."
+
+    return True, ", ".join(notes)
 
 
 
@@ -2460,10 +2608,10 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
 
             # 아이디(username 또는 관리자 email) 및 비밀번호 일치 확인
             is_valid_user = (username.lower() == admin_username.lower()) or (username.lower() in admin_emails)
-            is_valid_pw = (password == admin_password)
+            is_valid_pw = _verify_admin_password(password)
 
             if is_valid_user and is_valid_pw:
-                token = f"admin-token-{admin_username}-{admin_password}"
+                token = _issue_admin_session_token(admin_username)
                 add_activity_log(
                     user_id=f"admin_{admin_username}",
                     email=username,
@@ -2492,6 +2640,65 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                     ip=client_ip
                 )
                 self._send_json({"error": "아이디 또는 비밀번호가 일치하지 않습니다."}, status=HTTPStatus.UNAUTHORIZED)
+            return
+
+        # ----------------- 관리자 본인 비밀번호 변경 -----------------
+        if url.path == "/api/admin/change-password":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_data = json.loads(self.rfile.read(content_length).decode("utf-8")) if content_length > 0 else {}
+
+            token = self._extract_token(post_data)
+            admin_user, err = self._require_admin(token)
+            if err:
+                self._send_json({"error": err}, status=HTTPStatus.FORBIDDEN)
+                return
+
+            current_pw = str(post_data.get("currentPassword", "")).strip()
+            new_pw = str(post_data.get("newPassword", "")).strip()
+            confirm_pw = str(post_data.get("confirmPassword", "")).strip()
+
+            if not current_pw or not new_pw:
+                self._send_json({"error": "현재 비밀번호와 새 비밀번호를 모두 입력해 주세요."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            if not _verify_admin_password(current_pw):
+                self._send_json({"error": "현재 관리자 비밀번호가 일치하지 않습니다."}, status=HTTPStatus.UNAUTHORIZED)
+                return
+            if len(new_pw) < 6:
+                self._send_json({"error": "새 비밀번호는 최소 6자 이상이어야 합니다."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            if confirm_pw and new_pw != confirm_pw:
+                self._send_json({"error": "새 비밀번호와 확인 비밀번호가 일치하지 않습니다."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            if new_pw == current_pw:
+                self._send_json({"error": "새 비밀번호는 현재 비밀번호와 다르게 입력해 주세요."}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            admin_username, _, _ = get_admin_config()
+            with _admin_credentials_lock:
+                creds = _load_admin_credentials()
+                new_epoch = int(creds.get("token_epoch", 0)) + 1
+                creds.update({
+                    "username": admin_username,
+                    "password_hash": _hash_password(new_pw),
+                    "token_epoch": new_epoch,
+                    "updated_at": now_kst_str(),
+                })
+                _save_admin_credentials(creds)
+
+            new_token = _issue_admin_session_token(admin_username, epoch=new_epoch)
+            add_activity_log(
+                user_id=admin_user.get("id", f"admin_{admin_username}"),
+                email=admin_user.get("email", admin_username),
+                action="ADMIN_PASSWORD_CHANGE",
+                details=f"관리자({admin_username}) 비밀번호 변경 완료 (기존 세션 토큰 무효화)",
+                category="admin",
+                ip=client_ip,
+            )
+            self._send_json({
+                "success": True,
+                "token": new_token,
+                "message": "관리자 비밀번호가 성공적으로 변경되었습니다.",
+            })
             return
 
         # ----------------- 관리자 사용자 권한 및 설정 변경 -----------------
@@ -2581,6 +2788,39 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                     category="admin",
                     ip=client_ip
                 )
+
+            elif action == "change_password":
+                if _is_withdrawn_record(user_info):
+                    self._send_json({"error": "탈퇴한 회원의 비밀번호는 변경할 수 없습니다."}, status=HTTPStatus.BAD_REQUEST)
+                    return
+
+                new_password = str(post_data.get("newPassword", "")).strip()
+                confirm_password = str(post_data.get("confirmPassword", "")).strip()
+                if len(new_password) < 6:
+                    self._send_json({"error": "새 비밀번호는 최소 6자 이상이어야 합니다."}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                if confirm_password and new_password != confirm_password:
+                    self._send_json({"error": "새 비밀번호와 확인 비밀번호가 일치하지 않습니다."}, status=HTTPStatus.BAD_REQUEST)
+                    return
+
+                ok, detail_msg = admin_update_user_password(target_user_id, target_email, new_password)
+                if not ok:
+                    self._send_json({"error": detail_msg}, status=HTTPStatus.BAD_REQUEST)
+                    return
+
+                add_activity_log(
+                    user_id=target_user_id,
+                    email=target_email,
+                    action="USER_PASSWORD_CHANGE",
+                    details=f"관리자({admin_user.get('email')})가 사용자 비밀번호를 재설정함 ({detail_msg})",
+                    category="admin",
+                    ip=client_ip
+                )
+                self._send_json({
+                    "success": True,
+                    "message": f"'{target_email}' 계정의 비밀번호가 변경되었습니다. ({detail_msg})"
+                })
+                return
             else:
                 self._send_json({"error": "알 수 없는 작업입니다."}, status=HTTPStatus.BAD_REQUEST)
                 return
