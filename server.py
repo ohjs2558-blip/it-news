@@ -1487,6 +1487,20 @@ def _is_withdrawn_record(user_info):
     return bool(user_info.get("is_withdrawn") or user_info.get("role") == "withdrawn")
 
 
+def _find_registered_admin_user(usage_db, user_id=None, email=None):
+    """관리자 페이지(user_usage.json)에 등록된 계정 조회 (ID 우선, 이후 이메일 매칭)."""
+    if not isinstance(usage_db, dict):
+        return None, None
+    if user_id and user_id in usage_db:
+        return user_id, usage_db[user_id]
+    clean_email = (email or "").strip().lower()
+    if clean_email:
+        for uid_key, u_val in usage_db.items():
+            if str(u_val.get("email", "")).strip().lower() == clean_email:
+                return uid_key, u_val
+    return None, None
+
+
 def check_supabase_available(force=False):
     """설정된 Supabase Auth 엔드포인트가 실제 접속 가능한지 확인 (캐시 적용)."""
     load_env_file()
@@ -2046,7 +2060,26 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             if err or not user:
                 self._send_json({"error": err or "인증 실패"}, status=HTTPStatus.UNAUTHORIZED)
                 return
-            usage = get_user_usage(user["id"])
+            query_params = dict(q.split("=", 1) for q in url.query.split("&") if "=" in q)
+            require_registered = query_params.get("requireRegistered", "") in ("1", "true", "yes")
+            if require_registered and not user.get("is_admin", False):
+                usage_db = _load_usage_data()
+                _, reg_info = _find_registered_admin_user(
+                    usage_db, user_id=user.get("id"), email=user.get("email")
+                )
+                if not reg_info:
+                    self._send_json({
+                        "error": "회원가입 후 관리자 페이지에 등록된 계정만 로그인할 수 있습니다. 먼저 '회원가입'을 진행해 주세요.",
+                        "code": "ADMIN_UNREGISTERED_USER"
+                    }, status=HTTPStatus.FORBIDDEN)
+                    return
+                if _is_withdrawn_record(reg_info):
+                    self._send_json({"error": "탈퇴 처리된 계정입니다."}, status=HTTPStatus.FORBIDDEN)
+                    return
+                if reg_info.get("is_blocked") or reg_info.get("role") == "blocked":
+                    self._send_json({"error": "관리자에 의해 이용이 정지된 계정입니다."}, status=HTTPStatus.FORBIDDEN)
+                    return
+            usage = get_user_usage(user["id"], user.get("email"))
             self._send_json({
                 "user": {
                     "id": user["id"],
@@ -2821,42 +2854,49 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 return
 
             usage_db = _load_usage_data()
-            matched_usage_uid = None
-            matched_usage_info = None
-            for uid_key, u_val in usage_db.items():
-                if str(u_val.get("email", "")).strip().lower() == email:
-                    if _is_withdrawn_record(u_val):
-                        self._send_json({"error": "탈퇴 처리된 계정입니다. 다른 이메일로 로그인해 주세요."}, status=HTTPStatus.FORBIDDEN)
-                        return
-                    matched_usage_uid = uid_key
-                    matched_usage_info = u_val
-                    break
+            matched_usage_uid, matched_usage_info = _find_registered_admin_user(usage_db, email=email)
+            if matched_usage_info and _is_withdrawn_record(matched_usage_info):
+                self._send_json({"error": "탈퇴 처리된 계정입니다. 다른 이메일로 로그인해 주세요."}, status=HTTPStatus.FORBIDDEN)
+                return
 
-            auto_registered = False
             with _local_users_lock:
                 users_db = _load_local_users()
                 user_rec = users_db.get(email)
 
-                if not user_rec:
-                    if matched_usage_info and (matched_usage_info.get("is_blocked") or matched_usage_info.get("role") == "blocked"):
+            if not user_rec:
+                if matched_usage_info:
+                    if matched_usage_info.get("is_blocked") or matched_usage_info.get("role") == "blocked":
                         self._send_json({"error": "관리자에 의해 이용이 정지된 계정입니다."}, status=HTTPStatus.FORBIDDEN)
                         return
+                    add_activity_log(
+                        user_id=matched_usage_uid or "-",
+                        email=email,
+                        action="LOGIN_FAIL",
+                        details="로컬 로그인 실패 (로컬 비밀번호 미등록 계정)",
+                        category="auth",
+                        ip=client_ip
+                    )
+                    self._send_json({
+                        "error": "현재 로컬 인증 모드로 동작 중이며 이 이메일의 로컬 비밀번호가 아직 등록되지 않았습니다. '회원가입' 탭에서 같은 이메일로 비밀번호를 등록해 주세요.",
+                        "code": "LOCAL_USER_NOT_FOUND"
+                    }, status=HTTPStatus.UNAUTHORIZED)
+                    return
 
-                    uid = matched_usage_uid or f"usr_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
-                    now_str = now_kst_str()
-                    display_name = email.split("@", 1)[0]
-                    user_rec = {
-                        "id": uid,
-                        "name": display_name,
-                        "email": email,
-                        "password_hash": _hash_password(password),
-                        "created_at": now_str,
-                    }
-                    users_db[email] = user_rec
-                    _save_local_users(users_db)
-                    auto_registered = True
+                add_activity_log(
+                    user_id="-",
+                    email=email,
+                    action="LOGIN_FAIL",
+                    details="로그인 차단 (회원가입 및 관리자 페이지 미등록 계정)",
+                    category="auth",
+                    ip=client_ip
+                )
+                self._send_json({
+                    "error": "회원가입 후 관리자 페이지에 등록된 계정만 로그인할 수 있습니다. 먼저 '회원가입'을 진행해 주세요.",
+                    "code": "SIGNUP_REQUIRED"
+                }, status=HTTPStatus.UNAUTHORIZED)
+                return
 
-            if (not auto_registered) and (not _verify_password(password, user_rec.get("password_hash", ""))):
+            if not _verify_password(password, user_rec.get("password_hash", "")):
                 add_activity_log(
                     user_id=user_rec.get("id", "-"),
                     email=email,
@@ -2868,8 +2908,25 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "이메일 또는 비밀번호가 일치하지 않습니다."}, status=HTTPStatus.UNAUTHORIZED)
                 return
 
-            uid = user_rec["id"]
-            u_info = usage_db.get(uid, {})
+            reg_uid, u_info = _find_registered_admin_user(
+                usage_db, user_id=user_rec.get("id"), email=email
+            )
+            if not u_info:
+                add_activity_log(
+                    user_id=user_rec.get("id", "-"),
+                    email=email,
+                    action="LOGIN_FAIL",
+                    details="로그인 차단 (관리자 페이지에 미등록된 계정)",
+                    category="auth",
+                    ip=client_ip
+                )
+                self._send_json({
+                    "error": "관리자 페이지에 등록되어 있지 않은 계정입니다. 회원가입 후 다시 시도해 주세요.",
+                    "code": "ADMIN_UNREGISTERED_USER"
+                }, status=HTTPStatus.FORBIDDEN)
+                return
+
+            uid = reg_uid or user_rec["id"]
             if _is_withdrawn_record(u_info):
                 self._send_json({"error": "탈퇴 처리된 계정입니다."}, status=HTTPStatus.FORBIDDEN)
                 return
@@ -2894,13 +2951,13 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 user_id=uid,
                 email=email,
                 action="LOGIN",
-                details="간편 로그인 성공 (회원가입 없이 자동 등록)" if auto_registered else "로컬 계정 로그인 성공",
+                details="로컬 계정 로그인 성공 (관리자 등록 확인됨)",
                 category="auth",
                 ip=client_ip
             )
             self._send_json({
                 "success": True,
-                "autoRegistered": auto_registered,
+                "autoRegistered": False,
                 "token": token,
                 "user": {
                     "id": uid,
@@ -2930,21 +2987,24 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 ip=client_ip
             )
 
-            # 사용자 DB에 접속 시간 및 기본 정보 동기화
+            # 사용자 DB에 접속 시간 및 기본 정보 동기화 (신규 등록은 회원가입 시에만 허용)
             if user_id and user_id != "-":
                 usage_db = _load_usage_data()
-                u_info = usage_db.get(user_id, {})
-                now_str = now_kst_str()
-                role = u_info.get("role") or ("admin" if is_admin_email(email) else "user")
-                u_info.update({
-                    "id": user_id,
-                    "email": email or u_info.get("email", ""),
-                    "role": role,
-                    "last_seen": now_str,
-                    "custom_limit": u_info.get("custom_limit", ROLE_DEFAULTS.get(role, DEFAULT_DAILY_LIMIT))
-                })
-                usage_db[user_id] = u_info
-                _save_usage_data(usage_db)
+                reg_uid, existing_info = _find_registered_admin_user(usage_db, user_id=user_id, email=email)
+                if action in ("SIGNUP", "SIGNUP_PENDING") or existing_info is not None:
+                    target_uid = reg_uid or user_id
+                    u_info = existing_info or {}
+                    now_str = now_kst_str()
+                    role = u_info.get("role") or ("admin" if is_admin_email(email) else "user")
+                    u_info.update({
+                        "id": target_uid,
+                        "email": (email if email and email != "-" else "") or u_info.get("email", ""),
+                        "role": role,
+                        "last_seen": now_str,
+                        "custom_limit": u_info.get("custom_limit", ROLE_DEFAULTS.get(role, DEFAULT_DAILY_LIMIT))
+                    })
+                    usage_db[target_uid] = u_info
+                    _save_usage_data(usage_db)
 
             self._send_json({"success": True})
             return

@@ -672,7 +672,7 @@
                     <label class="block text-xs font-semibold text-slate-300 mb-1.5" for="login-password">비밀번호</label>
                     <input type="password" id="login-password" required placeholder="비밀번호 입력" class="w-full bg-dark-950 border border-dark-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500">
                 </div>
-                <p class="text-[11px] text-slate-400">별도 회원가입 없이 이메일·비밀번호 입력만으로 바로 로그인(자동 등록)됩니다.</p>
+                <p class="text-[11px] text-slate-400">회원가입 후 관리자 페이지에 등록된 계정만 로그인할 수 있습니다.</p>
                 <button type="submit" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 font-bold text-sm text-white shadow-lg shadow-sky-500/20 transition active:scale-95">
                     로그인
                 </button>
@@ -2677,6 +2677,32 @@
             setAuthModeBadge('local');
         }
 
+        let isSupabaseSignupInProgress = false;
+
+        async function verifyAdminRegisteredSession(accessToken) {
+            if (!accessToken) {
+                return { ok: false, error: '인증 토큰이 없습니다.' };
+            }
+            try {
+                const res = await fetch('/api/auth/me?requireRegistered=1', {
+                    headers: { 'Authorization': `Bearer ${accessToken}` }
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    return { ok: true, data };
+                }
+                if (res.status === 403 || res.status === 401) {
+                    return {
+                        ok: false,
+                        error: data.error || '회원가입 후 관리자 페이지에 등록된 계정만 로그인할 수 있습니다.'
+                    };
+                }
+                return { ok: true };
+            } catch (e) {
+                return { ok: true };
+            }
+        }
+
         async function initSupabase() {
             let sbUrl = '';
             let sbKey = '';
@@ -2705,25 +2731,38 @@
                     // 현재 세션 확인 및 auth 상태 변화 구독
                     const { data: { session } } = await supabaseClient.auth.getSession();
                     if (session && session.user) {
-                        applyUserSession({
-                            id: session.user.id,
-                            name: session.user.user_metadata?.full_name || session.user.email.split('@')[0],
-                            email: session.user.email,
-                            type: 'supabase'
-                        });
-                    } else if (getCurrentUser() && getCurrentUser().type === 'local') {
-                        refreshUserUsage();
-                        fetchUserScrapbook();
-                    }
-
-                    supabaseClient.auth.onAuthStateChange((_event, session) => {
-                        if (session && session.user) {
+                        const regCheck = await verifyAdminRegisteredSession(session.access_token);
+                        if (regCheck.ok) {
                             applyUserSession({
                                 id: session.user.id,
                                 name: session.user.user_metadata?.full_name || session.user.email.split('@')[0],
                                 email: session.user.email,
                                 type: 'supabase'
                             });
+                        } else {
+                            await supabaseClient.auth.signOut().catch(() => {});
+                            applyUserSession(null);
+                        }
+                    } else if (getCurrentUser() && getCurrentUser().type === 'local') {
+                        refreshUserUsage();
+                        fetchUserScrapbook();
+                    }
+
+                    supabaseClient.auth.onAuthStateChange(async (_event, session) => {
+                        if (isSupabaseSignupInProgress) return;
+                        if (session && session.user) {
+                            const regCheck = await verifyAdminRegisteredSession(session.access_token);
+                            if (regCheck.ok) {
+                                applyUserSession({
+                                    id: session.user.id,
+                                    name: session.user.user_metadata?.full_name || session.user.email.split('@')[0],
+                                    email: session.user.email,
+                                    type: 'supabase'
+                                });
+                            } else {
+                                await supabaseClient.auth.signOut().catch(() => {});
+                                applyUserSession(null);
+                            }
                         } else if (!getCurrentUser() || getCurrentUser().type === 'supabase') {
                             applyUserSession(null);
                         }
@@ -2769,7 +2808,7 @@
         async function logAuthActivity(action, user, details = '') {
             if (!user) return;
             try {
-                fetch('/api/auth/log', {
+                await fetch('/api/auth/log', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2778,7 +2817,7 @@
                         email: user.email || '-',
                         details: details || `사용자 ${action} 이벤트 발생`
                     })
-                }).catch(() => {});
+                });
             } catch (e) {
                 // ignore
             }
@@ -2897,6 +2936,7 @@
                 try {
                     // Supabase가 연결되어 있는 경우 Supabase Auth 회원가입 시도
                     if (supabaseClient) {
+                        isSupabaseSignupInProgress = true;
                         try {
                             const { data, error } = await supabaseClient.auth.signUp({
                                 email,
@@ -2923,11 +2963,11 @@
                                         email: data.user.email,
                                         type: 'supabase'
                                     };
-                                    logAuthActivity('SIGNUP', u, `Supabase 회원가입 성공 (${name})`);
+                                    await logAuthActivity('SIGNUP', u, `Supabase 회원가입 성공 (${name})`);
                                     applyUserSession(u);
                                 } else {
                                     showAlert('회원가입 성공! Supabase 가입 인증 이메일을 확인해 주세요. ✉️', true);
-                                    logAuthActivity('SIGNUP_PENDING', { id: data.user?.id, email }, '회원가입 완료(인증 대기)');
+                                    await logAuthActivity('SIGNUP_PENDING', { id: data.user?.id, email }, '회원가입 완료(인증 대기)');
                                 }
 
                                 setTimeout(() => closeModal(), 1800);
@@ -2939,6 +2979,8 @@
                             } else {
                                 throw sbErr;
                             }
+                        } finally {
+                            isSupabaseSignupInProgress = false;
                         }
                     }
 
@@ -2989,7 +3031,7 @@
                 submitBtn.textContent = '로그인 중...';
 
                 try {
-                    // Supabase 연결되어 있는 경우 Supabase 로그인 시도 (미가입 계정은 자동 등록 시도 후 실패 시 로컬 간편 로그인 폴백)
+                    // Supabase 연결되어 있는 경우 Supabase 로그인 시도 (회원가입 및 관리자 등록 계정만 허용)
                     if (supabaseClient) {
                         try {
                             const { data, error } = await supabaseClient.auth.signInWithPassword({
@@ -3002,43 +3044,22 @@
                                     switchToLocalFallback();
                                 } else {
                                     const errMsgLower = String(error.message || '').toLowerCase();
-                                    if (errMsgLower.includes('invalid login credentials')) {
-                                        let fallbackToLocal = true;
-                                        if (password.length >= 6) {
-                                            const { data: signUpData, error: signUpErr } = await supabaseClient.auth.signUp({
-                                                email,
-                                                password,
-                                                options: { data: { full_name: email.split('@')[0] } }
-                                            });
-                                            if (!signUpErr && signUpData && signUpData.session && signUpData.user) {
-                                                showAlert('계정이 자동 등록되어 바로 로그인되었습니다!', true);
-                                                const u = {
-                                                    id: signUpData.user.id,
-                                                    name: email.split('@')[0],
-                                                    email: signUpData.user.email,
-                                                    type: 'supabase'
-                                                };
-                                                logAuthActivity('LOGIN', u, 'Supabase 간편 로그인(자동 등록) 성공');
-                                                applyUserSession(u);
-                                                setTimeout(() => closeModal(), 800);
-                                                return;
-                                            }
-                                            if (signUpErr && String(signUpErr.message || '').toLowerCase().includes('already registered')) {
-                                                showAlert('이메일 또는 비밀번호가 일치하지 않습니다.');
-                                                logAuthActivity('LOGIN_FAIL', { email }, 'Supabase 로그인 비밀번호 불일치');
-                                                return;
-                                            }
-                                        }
-                                        if (fallbackToLocal) {
-                                            switchToLocalFallback();
-                                        }
-                                    } else {
-                                        showAlert(`[Supabase] ${error.message}`);
-                                        logAuthActivity('LOGIN_FAIL', { email }, `Supabase 로그인 실패: ${error.message}`);
-                                        return;
-                                    }
+                                    const displayErr = errMsgLower.includes('invalid login credentials')
+                                        ? '이메일 또는 비밀번호가 일치하지 않거나 회원가입되지 않은 계정입니다.'
+                                        : `[Supabase] ${error.message}`;
+                                    showAlert(displayErr);
+                                    logAuthActivity('LOGIN_FAIL', { email }, `Supabase 로그인 실패: ${error.message}`);
+                                    return;
                                 }
                             } else {
+                                const regCheck = await verifyAdminRegisteredSession(data.session?.access_token);
+                                if (!regCheck.ok) {
+                                    await supabaseClient.auth.signOut().catch(() => {});
+                                    showAlert(regCheck.error);
+                                    logAuthActivity('LOGIN_FAIL', { id: data.user.id, email }, `관리자 미등록 계정 로그인 차단: ${regCheck.error}`);
+                                    return;
+                                }
+
                                 showAlert('로그인 성공! 반갑습니다.', true);
                                 const u = {
                                     id: data.user.id,
@@ -3061,7 +3082,7 @@
                         }
                     }
 
-                    // 로컬 서버 인증 API 호출 (미등록 계정은 자동 등록 후 즉시 로그인)
+                    // 로컬 서버 인증 API 호출 (회원가입 및 관리자 페이지에 등록된 계정만 로그인 가능)
                     const res = await fetch('/api/auth/login', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -3070,16 +3091,11 @@
                     const data = await res.json();
 
                     if (!res.ok) {
-                        showAlert(data.error || '이메일 또는 비밀번호가 일치하지 않습니다.');
+                        showAlert(data.error || '회원가입 후 관리자 페이지에 등록된 계정만 로그인할 수 있습니다.');
                         return;
                     }
 
-                    showAlert(
-                        data.autoRegistered
-                            ? '회원가입 절차 없이 바로 로그인되었습니다! 반갑습니다.'
-                            : '로그인 성공! 반갑습니다.',
-                        true
-                    );
+                    showAlert('로그인 성공! 반갑습니다.', true);
                     const localU = {
                         id: data.user.id,
                         name: data.user.name,
