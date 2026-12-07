@@ -177,10 +177,59 @@
     </div>
 
     <!-- 대시보드 본문 -->
-    <main id="admin-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8">
+    <main id="admin-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">
 
+        <!-- 오른쪽 상단 여백 기능별 빠른 이동 네비게이션 -->
+        <nav id="admin-quick-nav" aria-label="관리자 기능 바로가기"
+            class="mb-5 flex justify-end min-[1700px]:mb-0 min-[1700px]:fixed min-[1700px]:top-24 min-[1700px]:right-4 min-[1700px]:w-44 min-[1700px]:z-20">
+            <div class="w-full sm:w-auto min-[1700px]:w-full bg-dark-900/90 backdrop-blur border border-dark-850 rounded-2xl p-2 sm:p-2.5 shadow-xl">
+                <div class="flex items-center justify-between gap-2 px-2 pb-1.5 mb-1.5 border-b border-dark-850/80 min-[1700px]:px-1.5">
+                    <span class="text-[11px] font-bold text-slate-300 tracking-tight flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+                        <span>기능 바로가기</span>
+                    </span>
+                    <button type="button" id="quick-nav-top-btn"
+                        class="text-[10px] text-slate-400 hover:text-sky-300 transition px-1.5 py-0.5 rounded bg-dark-950/70 border border-dark-800"
+                        title="페이지 맨 위로 이동">
+                        ↑ TOP
+                    </button>
+                </div>
+                <div class="flex flex-wrap items-center justify-end gap-1.5 min-[1700px]:flex-col min-[1700px]:items-stretch min-[1700px]:gap-1">
+                    <button type="button" data-section-target="section-stats"
+                        class="quick-nav-btn text-left text-xs px-2.5 py-1.5 rounded-xl border transition font-medium flex items-center gap-1.5 bg-sky-500/15 text-sky-300 border-sky-500/40">
+                        <span>📊</span><span>핵심 통계</span>
+                    </button>
+                    <button type="button" data-section-target="section-users"
+                        class="quick-nav-btn text-left text-xs px-2.5 py-1.5 rounded-xl border transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-dark-850 border-transparent">
+                        <span>👥</span><span>권한 · 사용량</span>
+                    </button>
+                    <button type="button" data-section-target="section-reports"
+                        class="quick-nav-btn text-left text-xs px-2.5 py-1.5 rounded-xl border transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-dark-850 border-transparent">
+                        <span>📈</span><span>일일 보고서</span>
+                    </button>
+                    <button type="button" data-section-target="section-logs"
+                        class="quick-nav-btn text-left text-xs px-2.5 py-1.5 rounded-xl border transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-dark-850 border-transparent">
+                        <span>📜</span><span>감사 로그</span>
+                    </button>
+                    <button type="button" data-section-target="section-ops"
+                        class="quick-nav-btn text-left text-xs px-2.5 py-1.5 rounded-xl border transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-dark-850 border-transparent">
+                        <span>🛠️</span><span>운영 점검</span>
+                    </button>
+                    <button type="button" data-section-target="section-playwright"
+                        class="quick-nav-btn text-left text-xs px-2.5 py-1.5 rounded-xl border transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-dark-850 border-transparent">
+                        <span>🎭</span><span>E2E 점검</span>
+                    </button>
+                    <button type="button" data-section-target="section-auto-heal"
+                        class="quick-nav-btn text-left text-xs px-2.5 py-1.5 rounded-xl border transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-dark-850 border-transparent">
+                        <span>🩹</span><span>자동 복구</span>
+                    </button>
+                </div>
+            </div>
+        </nav>
+
+        <div class="space-y-8">
         <!-- 핵심 통계 카드 -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div id="section-stats" class="scroll-mt-20 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-dark-900 border border-dark-850 rounded-2xl p-5 space-y-2">
                 <div class="text-xs text-slate-400">등록 사용자</div>
                 <div class="text-2xl sm:text-3xl font-extrabold text-white" id="stat-total-users">-</div>
@@ -210,7 +259,7 @@
         </div>
 
         <!-- 1. 사용자 계정별 권한(Role) 및 일일 한도 제어 섹션 -->
-        <section class="bg-dark-900 border border-dark-850 rounded-2xl shadow-xl overflow-hidden space-y-4">
+        <section id="section-users" class="scroll-mt-20 bg-dark-900 border border-dark-850 rounded-2xl shadow-xl overflow-hidden space-y-4">
             <div class="p-5 border-b border-dark-850 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <h2 class="text-base font-bold text-white flex items-center gap-2">
@@ -256,7 +305,7 @@
         </section>
 
         <!-- 2. 일일 이용 분석 보고서 및 엑셀 다운로드 섹션 -->
-        <section class="bg-dark-900 border border-dark-850 rounded-2xl shadow-xl overflow-hidden space-y-4">
+        <section id="section-reports" class="scroll-mt-20 bg-dark-900 border border-dark-850 rounded-2xl shadow-xl overflow-hidden space-y-4">
             <div class="p-5 border-b border-dark-850 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <h2 class="text-base font-bold text-white flex items-center gap-2">
@@ -330,7 +379,7 @@
         </section>
 
         <!-- 3. 전체 사용자 활동 감사 로그 (Audit Logs) 섹션 -->
-        <section class="bg-dark-900 border border-dark-850 rounded-2xl shadow-xl overflow-hidden space-y-4">
+        <section id="section-logs" class="scroll-mt-20 bg-dark-900 border border-dark-850 rounded-2xl shadow-xl overflow-hidden space-y-4">
             <div class="p-5 border-b border-dark-850 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div>
                     <h2 class="text-base font-bold text-white flex items-center gap-2">
@@ -390,7 +439,7 @@
         </section>
 
         <!-- 4. MCP 연동 · 뉴스웹 라이브 & Supabase 운영 점검 절차 (SKILL.md) 섹션 -->
-        <section class="bg-dark-900 border border-emerald-500/30 rounded-2xl shadow-xl overflow-hidden">
+        <section id="section-ops" class="scroll-mt-20 bg-dark-900 border border-emerald-500/30 rounded-2xl shadow-xl overflow-hidden">
             <div class="p-5 border-b border-dark-850 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <h2 class="text-base font-bold text-white flex flex-wrap items-center gap-2">
@@ -468,7 +517,7 @@
         </section>
 
         <!-- 5. Playwright 자동 점검 (E2E Auto-Check) 섹션 -->
-        <section class="bg-dark-900 border border-indigo-500/30 rounded-2xl shadow-xl overflow-hidden">
+        <section id="section-playwright" class="scroll-mt-20 bg-dark-900 border border-indigo-500/30 rounded-2xl shadow-xl overflow-hidden">
             <div class="p-5 border-b border-dark-850 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div>
                     <h2 class="text-base font-bold text-white flex flex-wrap items-center gap-2">
@@ -529,7 +578,7 @@
                 </div>
 
                 <!-- 오류 감지 시 자동 복구 (Self-Healing) 리포트 -->
-                <div class="p-4 rounded-xl bg-dark-950/70 border border-emerald-500/25 space-y-3">
+                <div id="section-auto-heal" class="scroll-mt-20 p-4 rounded-xl bg-dark-950/70 border border-emerald-500/25 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-dark-850 pb-2">
                         <div class="text-xs font-bold text-emerald-300 flex items-center gap-2">
                             <span>🩹 오류 감지 시 자동 복구 (Self-Healing) 리포트</span>
@@ -543,6 +592,7 @@
                 </div>
             </div>
         </section>
+        </div>
 
     </main>
 
@@ -1897,6 +1947,132 @@
                 if (healBtn) healBtn.disabled = false;
             }
         };
+
+        // 오른쪽 상단 기능별 바로가기 네비게이션 & ScrollSpy
+        const QUICK_NAV_SECTIONS = [
+            'section-stats',
+            'section-users',
+            'section-reports',
+            'section-logs',
+            'section-ops',
+            'section-playwright',
+            'section-auto-heal'
+        ];
+        const QUICK_NAV_ACTIVE_CLASSES = ['bg-sky-500/15', 'text-sky-300', 'border-sky-500/40'];
+        const QUICK_NAV_INACTIVE_CLASSES = ['text-slate-300', 'hover:text-white', 'hover:bg-dark-850', 'border-transparent'];
+
+        let programmaticScrollUntil = 0;
+        let manualSelectedSection = null;
+        let lastProgrammaticScrollY = null;
+        let programmaticScrollTimer = null;
+
+        function setActiveQuickNav(sectionId) {
+            document.querySelectorAll('.quick-nav-btn').forEach((btn) => {
+                const isTarget = btn.getAttribute('data-section-target') === sectionId;
+                QUICK_NAV_ACTIVE_CLASSES.forEach((cls) => btn.classList.toggle(cls, isTarget));
+                QUICK_NAV_INACTIVE_CLASSES.forEach((cls) => btn.classList.toggle(cls, !isTarget));
+                btn.setAttribute('aria-current', isTarget ? 'true' : 'false');
+            });
+        }
+
+        function navigateToAdminSection(sectionId) {
+            const target = document.getElementById(sectionId);
+            if (!target) return;
+            const headerEl = document.querySelector('header');
+            const headerHeight = headerEl ? headerEl.offsetHeight : 64;
+            const targetTop = target.getBoundingClientRect().top + window.scrollY - headerHeight - 16;
+
+            manualSelectedSection = sectionId;
+            programmaticScrollUntil = Date.now() + 800;
+            clearTimeout(programmaticScrollTimer);
+            programmaticScrollTimer = setTimeout(() => {
+                lastProgrammaticScrollY = window.scrollY;
+            }, 820);
+
+            window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+            setActiveQuickNav(sectionId);
+
+            target.classList.add('ring-2', 'ring-sky-400/70', 'transition-shadow');
+            clearTimeout(target._highlightTimer);
+            target._highlightTimer = setTimeout(() => {
+                target.classList.remove('ring-2', 'ring-sky-400/70');
+            }, 1500);
+
+            if (window.history && window.history.replaceState) {
+                window.history.replaceState(null, '', `#${sectionId}`);
+            }
+        }
+
+        function updateQuickNavByScroll() {
+            if (Date.now() < programmaticScrollUntil) {
+                return;
+            }
+            if (manualSelectedSection) {
+                if (lastProgrammaticScrollY === null || Math.abs(window.scrollY - lastProgrammaticScrollY) <= 40) {
+                    return;
+                }
+                manualSelectedSection = null;
+                lastProgrammaticScrollY = null;
+            }
+
+            const headerEl = document.querySelector('header');
+            const headerHeight = headerEl ? headerEl.offsetHeight : 64;
+            const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+            if (nearBottom) {
+                setActiveQuickNav(QUICK_NAV_SECTIONS[QUICK_NAV_SECTIONS.length - 1]);
+                return;
+            }
+            let activeId = QUICK_NAV_SECTIONS[0];
+            for (const id of QUICK_NAV_SECTIONS) {
+                const el = document.getElementById(id);
+                if (!el) continue;
+                if (el.getBoundingClientRect().top <= headerHeight + 90) {
+                    activeId = id;
+                }
+            }
+            setActiveQuickNav(activeId);
+        }
+
+        document.querySelectorAll('.quick-nav-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const targetId = btn.getAttribute('data-section-target');
+                if (targetId) navigateToAdminSection(targetId);
+            });
+        });
+
+        const quickNavTopBtn = document.getElementById('quick-nav-top-btn');
+        if (quickNavTopBtn) {
+            quickNavTopBtn.addEventListener('click', () => {
+                manualSelectedSection = 'section-stats';
+                programmaticScrollUntil = Date.now() + 800;
+                clearTimeout(programmaticScrollTimer);
+                programmaticScrollTimer = setTimeout(() => {
+                    lastProgrammaticScrollY = window.scrollY;
+                }, 820);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                setActiveQuickNav('section-stats');
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState(null, '', window.location.pathname);
+                }
+            });
+        }
+
+        let quickNavScrollTicking = false;
+        window.addEventListener('scroll', () => {
+            if (quickNavScrollTicking) return;
+            quickNavScrollTicking = true;
+            window.requestAnimationFrame(() => {
+                updateQuickNavByScroll();
+                quickNavScrollTicking = false;
+            });
+        }, { passive: true });
+
+        if (window.location.hash) {
+            const initialHashId = window.location.hash.slice(1);
+            if (QUICK_NAV_SECTIONS.includes(initialHashId)) {
+                setTimeout(() => navigateToAdminSection(initialHashId), 200);
+            }
+        }
 
         if (refreshBtn) {
             refreshBtn.addEventListener('click', () => loadDashboardData());
