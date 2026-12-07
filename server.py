@@ -1445,6 +1445,129 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             return
 
         # ----------------- 관리자 보고서 및 엑셀 다운로드 API -----------------
+        if url.path == "/api/admin/ops-check":
+            token = self._extract_token()
+            admin_user, err = self._require_admin(token)
+            if err:
+                self._send_json({"error": err}, status=HTTPStatus.FORBIDDEN)
+                return
+
+            query_params = dict(q.split("=", 1) for q in url.query.split("&") if "=" in q)
+            target = query_params.get("target", "all").strip().lower()
+
+            # 1. MCP 설정 요약 (비밀키 제외, 서버명/명령어만 노출)
+            mcp_servers = []
+            mcp_cfg_path = Path.home() / ".gemini" / "config" / "mcp_config.json"
+            if mcp_cfg_path.exists():
+                try:
+                    mcp_data = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
+                    for srv_name, srv_cfg in (mcp_data.get("mcpServers") or {}).items():
+                        mcp_servers.append({
+                            "name": srv_name,
+                            "transport": "http" if srv_cfg.get("url") else "stdio",
+                            "command": srv_cfg.get("command") or srv_cfg.get("url") or "-"
+                        })
+                except Exception:
+                    pass
+
+            # 2. SKILL.md 절차 파일 로드
+            skills_meta = [
+                ("newsweb-live-check", "뉴스웹 라이브 점검 절차"),
+                ("supabase-newsweb-ops-check", "Supabase 뉴스웹 운영 점검 절차"),
+            ]
+            skills_info = []
+            for slug, label in skills_meta:
+                skill_path = BASE_DIR / ".agents" / "skills" / slug / "SKILL.md"
+                exists = skill_path.exists()
+                content = skill_path.read_text(encoding="utf-8") if exists else ""
+                skills_info.append({
+                    "slug": slug,
+                    "title": label,
+                    "path": f".agents/skills/{slug}/SKILL.md",
+                    "exists": exists,
+                    "content": content
+                })
+
+            result = {
+                "success": True,
+                "checkedAt": now_kst_str(),
+                "mcpServers": mcp_servers,
+                "mcpOpsScriptExists": (BASE_DIR / "mcp_newsweb_ops.py").exists(),
+                "skills": skills_info,
+            }
+
+            # 3. 라이브 점검
+            if target in ("all", "live"):
+                api_key, model_name = get_gemini_config()
+                smtp_cfg = get_smtp_config()
+                subs_db = _load_mail_subscriptions()
+                active_mail_subs = sum(
+                    1
+                    for u_subs in subs_db.values()
+                    if isinstance(u_subs, dict)
+                    for s in u_subs.values()
+                    if isinstance(s, dict) and s.get("active")
+                )
+                usage_db = _load_usage_data()
+                today_str = today_kst_str()
+
+                live_probe = {"url": "https://it-news-gemini.onrender.com", "ok": False, "status": 0}
+                try:
+                    req = urllib.request.Request("https://it-news-gemini.onrender.com/health")
+                    with urllib.request.urlopen(req, timeout=5) as res:
+                        live_probe = {"url": "https://it-news-gemini.onrender.com", "ok": res.status == 200, "status": res.status}
+                except Exception as e:
+                    live_probe["error"] = str(e)
+
+                result["liveCheck"] = {
+                    "service": "it-news-gemini",
+                    "hasGeminiKey": bool(api_key),
+                    "geminiModel": model_name,
+                    "smtpConfigured": smtp_cfg.get("configured", False),
+                    "activeAutoMailCount": active_mail_subs,
+                    "totalUsers": len(usage_db),
+                    "todayQueries": sum(u.get("used", 0) for u in usage_db.values() if u.get("date") == today_str),
+                    "renderProbe": live_probe,
+                }
+
+            # 4. Supabase 운영 점검
+            if target in ("all", "supabase"):
+                sb_ok, sb_reason = check_supabase_available(force=True)
+                sb_url, sb_anon, sb_service = get_supabase_config()
+                storage_files = {}
+                for fname in [
+                    "user_usage.json",
+                    "local_users.json",
+                    "user_scrapbook.json",
+                    "auto_mail_subscriptions.json",
+                    "activity_logs.json",
+                ]:
+                    fpath = BASE_DIR / fname
+                    if not fpath.exists():
+                        storage_files[fname] = {"exists": False, "validJson": False, "count": 0}
+                    else:
+                        try:
+                            parsed = json.loads(fpath.read_text(encoding="utf-8"))
+                            storage_files[fname] = {
+                                "exists": True,
+                                "validJson": True,
+                                "count": len(parsed) if isinstance(parsed, (dict, list)) else 0,
+                            }
+                        except Exception as e:
+                            storage_files[fname] = {"exists": True, "validJson": False, "error": str(e)}
+
+                result["supabaseCheck"] = {
+                    "configured": bool(sb_url and sb_anon),
+                    "available": sb_ok,
+                    "authMode": "supabase" if sb_ok else "local_fallback",
+                    "reason": "" if sb_ok else sb_reason,
+                    "hasServiceRoleKey": bool(sb_service),
+                    "storageFiles": storage_files,
+                }
+
+            self._send_json(result)
+            return
+
         if url.path == "/api/admin/reports":
             token = self._extract_token()
             admin_user, err = self._require_admin(token)

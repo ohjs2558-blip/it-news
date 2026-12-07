@@ -296,6 +296,68 @@
             </div>
         </section>
 
+        <!-- 4. MCP 연동 · 뉴스웹 라이브 & Supabase 운영 점검 절차 (SKILL.md) 섹션 -->
+        <section class="bg-dark-900 border border-emerald-500/30 rounded-2xl shadow-xl overflow-hidden">
+            <div class="p-5 border-b border-dark-850 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold text-white flex items-center gap-2">
+                        <span>🛠️ MCP 연동 · 라이브 &amp; Supabase 운영 점검 절차 (SKILL.md)</span>
+                        <span id="ops-mcp-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-medium">MCP 확인 중...</span>
+                    </h2>
+                    <p class="text-xs text-slate-400">
+                        연결된 MCP 서버(<code class="text-sky-300">newsweb-ops</code>, <code class="text-sky-300">playwright</code>)와 표준 점검 절차(<code class="text-emerald-300">SKILL.md</code>)로 라이브 상태 및 Supabase 운영 상태를 즉시 점검합니다.
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    <button type="button" id="run-live-ops-btn" onclick="runOpsCheck('live')" class="text-xs px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 font-semibold transition">
+                        ⚡ 뉴스웹 라이브 점검 실행
+                    </button>
+                    <button type="button" id="run-supabase-ops-btn" onclick="runOpsCheck('supabase')" class="text-xs px-3.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold transition">
+                        🗄️ Supabase 운영 점검 실행
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-5 space-y-5">
+                <!-- MCP 연결 상태 요약 -->
+                <div id="ops-mcp-servers-bar" class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                    <span>MCP 서버 정보를 불러오는 중입니다...</span>
+                </div>
+
+                <!-- 실시간 점검 결과 카드 2종 -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <!-- 뉴스웹 라이브 점검 결과 -->
+                    <div class="p-4 rounded-xl bg-dark-950/70 border border-dark-800 space-y-3">
+                        <div class="flex items-center justify-between border-b border-dark-850 pb-2">
+                            <span class="text-xs font-bold text-sky-300">1. 뉴스웹 라이브 점검 결과</span>
+                            <span id="ops-live-status-pill" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">대기 중</span>
+                        </div>
+                        <div id="ops-live-result" class="text-xs text-slate-300 space-y-1.5">
+                            점검 중...
+                        </div>
+                    </div>
+
+                    <!-- Supabase 뉴스웹 운영 점검 결과 -->
+                    <div class="p-4 rounded-xl bg-dark-950/70 border border-dark-800 space-y-3">
+                        <div class="flex items-center justify-between border-b border-dark-850 pb-2">
+                            <span class="text-xs font-bold text-emerald-300">2. Supabase 뉴스웹 운영 점검 결과</span>
+                            <span id="ops-supabase-status-pill" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">대기 중</span>
+                        </div>
+                        <div id="ops-supabase-result" class="text-xs text-slate-300 space-y-1.5">
+                            점검 중...
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SKILL.md 표준 운영 점검 절차 뷰어 -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4" id="ops-skills-container">
+                    <div class="p-4 rounded-xl bg-dark-950/50 border border-dark-850 text-xs text-slate-400">
+                        SKILL.md 점검 절차 문서를 불러오는 중입니다...
+                    </div>
+                </div>
+            </div>
+        </section>
+
     </main>
 
     <script>
@@ -416,6 +478,115 @@
             loadUsers();
             loadLogs();
             loadReportData();
+            runOpsCheck('all');
+        }
+
+        async function runOpsCheck(target = 'all') {
+            if (!adminToken) return;
+            const liveBtn = document.getElementById('run-live-ops-btn');
+            const sbBtn = document.getElementById('run-supabase-ops-btn');
+            if (liveBtn && (target === 'all' || target === 'live')) liveBtn.disabled = true;
+            if (sbBtn && (target === 'all' || target === 'supabase')) sbBtn.disabled = true;
+
+            try {
+                const res = await fetch(`/api/admin/ops-check?target=${encodeURIComponent(target)}`, {
+                    headers: { 'Authorization': `Bearer ${adminToken}` }
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+
+                // MCP 서버 목록 표시
+                const mcpBadge = document.getElementById('ops-mcp-badge');
+                const mcpBar = document.getElementById('ops-mcp-servers-bar');
+                const servers = data.mcpServers || [];
+                if (mcpBadge) {
+                    mcpBadge.textContent = servers.length > 0 ? `MCP ${servers.length}개 연결됨` : 'MCP 로컬 설정 미감지';
+                }
+                if (mcpBar) {
+                    const chips = servers.map(s => `
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-dark-950 border border-emerald-500/30 text-emerald-300 font-mono text-[11px]">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                            <span>${escapeHtml(s.name)}</span>
+                            <span class="text-slate-500">(${escapeHtml(s.transport)})</span>
+                        </span>
+                    `).join('');
+                    mcpBar.innerHTML = `<span class="text-slate-300 font-semibold">연결된 MCP 서버:</span> ${chips || '<span class="text-slate-500">서버 환경에서는 로컬 MCP 설정 파일 미포함</span>'}`;
+                }
+
+                // 라이브 점검 결과 렌더링
+                if (data.liveCheck) {
+                    const lc = data.liveCheck;
+                    const probe = lc.renderProbe || {};
+                    const livePill = document.getElementById('ops-live-status-pill');
+                    const liveBox = document.getElementById('ops-live-result');
+                    if (livePill) {
+                        livePill.className = probe.ok
+                            ? 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold'
+                            : 'text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold';
+                        livePill.textContent = probe.ok ? '라이브 정상 (HTTP 200)' : `프로브 상태: ${probe.status || '오류'}`;
+                    }
+                    if (liveBox) {
+                        liveBox.innerHTML = `
+                            <div class="flex justify-between"><span>Render 라이브 헬스:</span><strong class="${probe.ok ? 'text-emerald-400' : 'text-rose-400'}">${probe.ok ? '정상 (200 OK)' : escapeHtml(probe.error || String(probe.status))}</strong></div>
+                            <div class="flex justify-between"><span>Gemini API 키 / 모델:</span><strong class="${lc.hasGeminiKey ? 'text-emerald-400' : 'text-rose-400'}">${lc.hasGeminiKey ? '연동됨' : '미설정'} (${escapeHtml(lc.geminiModel)})</strong></div>
+                            <div class="flex justify-between"><span>자동메일 활성 구독:</span><strong class="text-sky-300">${lc.activeAutoMailCount}건 (SMTP ${lc.smtpConfigured ? '설정됨' : '가상발송'})</strong></div>
+                            <div class="flex justify-between"><span>전체 회원 / 오늘 질문:</span><strong class="text-white">${lc.totalUsers}명 / ${lc.todayQueries}회</strong></div>
+                            <div class="text-[10px] text-slate-500 pt-1">최근 점검: ${escapeHtml(data.checkedAt || '')}</div>
+                        `;
+                    }
+                }
+
+                // Supabase 운영 점검 결과 렌더링
+                if (data.supabaseCheck) {
+                    const sc = data.supabaseCheck;
+                    const sbPill = document.getElementById('ops-supabase-status-pill');
+                    const sbBox = document.getElementById('ops-supabase-result');
+                    if (sbPill) {
+                        sbPill.className = sc.available
+                            ? 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold'
+                            : 'text-[11px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold';
+                        sbPill.textContent = sc.available ? 'Supabase 연결됨' : '로컬 인증 폴백 모드';
+                    }
+                    if (sbBox) {
+                        const fileChips = Object.entries(sc.storageFiles || {}).map(([fn, info]) => `
+                            <span class="px-2 py-0.5 rounded bg-dark-900 border border-dark-800 font-mono text-[10px] ${info.validJson ? 'text-slate-300' : 'text-amber-300'}">
+                                ${escapeHtml(fn)}: ${info.exists ? `${info.count}건` : '미생성'}
+                            </span>
+                        `).join(' ');
+                        sbBox.innerHTML = `
+                            <div class="flex justify-between"><span>인증 모드:</span><strong class="${sc.available ? 'text-emerald-400' : 'text-sky-300'}">${sc.available ? 'Supabase Auth' : '로컬 서버 인증 폴백'}</strong></div>
+                            <div class="flex justify-between"><span>Service Role 키:</span><strong class="${sc.hasServiceRoleKey ? 'text-emerald-400' : 'text-amber-300'}">${sc.hasServiceRoleKey ? '설정됨' : '미설정'}</strong></div>
+                            ${sc.reason ? `<div class="text-[11px] text-amber-300/90 break-all">사유: ${escapeHtml(sc.reason)}</div>` : ''}
+                            <div class="pt-1 flex flex-wrap gap-1">${fileChips}</div>
+                            <div class="text-[10px] text-slate-500 pt-1">최근 점검: ${escapeHtml(data.checkedAt || '')}</div>
+                        `;
+                    }
+                }
+
+                // SKILL.md 문서 카드 렌더링
+                const skillsContainer = document.getElementById('ops-skills-container');
+                if (skillsContainer && Array.isArray(data.skills)) {
+                    skillsContainer.innerHTML = data.skills.map(sk => `
+                        <div class="p-4 rounded-xl bg-dark-950/60 border border-dark-850 space-y-2.5 flex flex-col">
+                            <div class="flex items-center justify-between gap-2 border-b border-dark-850 pb-2">
+                                <div>
+                                    <div class="text-xs font-bold text-white">${escapeHtml(sk.title)}</div>
+                                    <div class="text-[10px] text-emerald-400 font-mono">${escapeHtml(sk.path)}</div>
+                                </div>
+                                <span class="text-[10px] px-2 py-0.5 rounded-full ${sk.exists ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'}">
+                                    ${sk.exists ? 'SKILL.md 활성' : '파일 없음'}
+                                </span>
+                            </div>
+                            <pre class="text-[11px] text-slate-300 font-mono whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto bg-dark-900/70 p-3 rounded-lg border border-dark-850">${escapeHtml(sk.content || '내용 없음')}</pre>
+                        </div>
+                    `).join('');
+                }
+            } catch (e) {
+                console.error('운영 점검 로드 오류:', e);
+            } finally {
+                if (liveBtn) liveBtn.disabled = false;
+                if (sbBtn) sbBtn.disabled = false;
+            }
         }
 
         // 일일 이용 분석 보고서 렌더링 및 엑셀 다운로드
