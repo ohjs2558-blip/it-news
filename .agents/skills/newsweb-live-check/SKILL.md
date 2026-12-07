@@ -50,4 +50,3 @@ description: >-
 ## 30분 주기 자동 점검 연동
 - **백엔드 데몬 (`server.py`)**: 서버 기동 시 `_start_ops_check_background_scheduler()`가 30분(`1800초`)마다 본 절차의 라이브·API·설정 점검을 자동 실행하고 `ops_check_history.json` 및 감사 로그(`OPS_AUTO_CHECK`)에 기록합니다.
 - **관리자 대시보드 (`/admin.html`)**: 30분 자동 점검 스케줄 상태·최근 점검 이력(최대 8건)을 표시하며 30분마다 화면을 자동 갱신합니다.
-- **Antigravity 스케줄**: 에이전트 세션의 30분 주기 크론(`*/30 * * * *`)이 `check_newsweb_live`, `run_newsweb_e2e`를 호출해 자동 검증합니다.

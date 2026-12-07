@@ -46,4 +46,3 @@ description: >-
 
 ## 30분 주기 자동 점검 연동
 - **백엔드 데몬 (`server.py`)**: 30분(`1800초`)마다 `check_supabase_available(force=True)` 및 운영 JSON 저장소(`user_usage.json`, `local_users.json`, `user_scrapbook.json`, `auto_mail_subscriptions.json`, `activity_logs.json`) 무결성을 자동 검증하여 `ops_check_history.json`에 기록합니다.
-- **Antigravity 스케줄**: 에이전트 세션의 30분 주기 크론(`*/30 * * * *`)이 `check_supabase_ops`를 호출해 Supabase 연결 상태 및 저장소 무결성을 자동 점검합니다.
