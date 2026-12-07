@@ -2877,7 +2877,7 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                         ip=client_ip
                     )
                     self._send_json({
-                        "error": "현재 로컬 인증 모드로 동작 중이며 이 이메일의 로컬 비밀번호가 아직 등록되지 않았습니다. '회원가입' 탭에서 같은 이메일로 비밀번호를 등록해 주세요.",
+                        "error": "이 이메일의 비밀번호가 아직 등록되지 않았습니다. '회원가입' 탭에서 같은 이메일로 비밀번호를 등록해 주세요.",
                         "code": "LOCAL_USER_NOT_FOUND"
                     }, status=HTTPStatus.UNAUTHORIZED)
                     return

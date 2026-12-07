@@ -111,10 +111,10 @@
                 </div>
             </div>
             <div class="flex items-center gap-2 sm:gap-3">
-                <!-- 인증 연결 인디케이터 -->
-                <div id="header-auth-status-badge" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium shadow-sm">
+                <!-- 인증 연결 인디케이터 (Supabase 연결 시 표시) -->
+                <div id="header-auth-status-badge" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium shadow-sm">
                     <span id="header-auth-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span id="header-auth-status-text">인증 확인 중...</span>
+                    <span id="header-auth-status-text">Supabase 연결됨</span>
                 </div>
 
                 <button id="toggle-flow-btn" class="text-xs px-3 py-1.5 rounded-xl bg-dark-850 hover:bg-dark-800 text-sky-400 border border-dark-800 hover:border-sky-500/30 font-medium transition flex items-center gap-1.5 shadow-sm">
@@ -625,10 +625,10 @@
                     <button id="tab-signup" class="text-base font-bold pb-2 border-b-2 border-sky-400 text-sky-400 transition">회원가입</button>
                     <button id="tab-login" class="text-base font-semibold pb-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">로그인</button>
                 </div>
-                <!-- 인증 상태 배지 -->
-                <div id="supabase-status-badge" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-500/10 text-slate-300 border border-slate-500/20 flex items-center gap-1.5 font-medium select-none">
-                    <span id="supabase-status-dot" class="w-2 h-2 rounded-full bg-slate-400 animate-pulse"></span>
-                    <span id="supabase-status-text">인증 확인 중...</span>
+                <!-- 인증 상태 배지 (Supabase 연결 시 표시) -->
+                <div id="supabase-status-badge" class="hidden text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 items-center gap-1.5 font-medium select-none">
+                    <span id="supabase-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span id="supabase-status-text">Supabase 연결됨</span>
                 </div>
             </div>
 
@@ -672,7 +672,6 @@
                     <label class="block text-xs font-semibold text-slate-300 mb-1.5" for="login-password">비밀번호</label>
                     <input type="password" id="login-password" required placeholder="비밀번호 입력" class="w-full bg-dark-950 border border-dark-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500">
                 </div>
-                <p class="text-[11px] text-slate-400">회원가입 후 관리자 페이지에 등록된 계정만 로그인할 수 있습니다.</p>
                 <button type="submit" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 font-bold text-sm text-white shadow-lg shadow-sky-500/20 transition active:scale-95">
                     로그인
                 </button>
@@ -2640,17 +2639,13 @@
             if (mode === 'supabase') {
                 if (supabaseDot) supabaseDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
                 if (supabaseText) supabaseText.textContent = 'Supabase 연결됨';
-                if (supabaseBadge) supabaseBadge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5 font-medium select-none';
+                if (supabaseBadge) supabaseBadge.className = 'flex text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 items-center gap-1.5 font-medium select-none';
                 if (headerAuthDot) headerAuthDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
                 if (headerAuthText) headerAuthText.textContent = 'Supabase 연결됨';
                 if (headerAuthBadge) headerAuthBadge.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium shadow-sm';
             } else {
-                if (supabaseDot) supabaseDot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-pulse';
-                if (supabaseText) supabaseText.textContent = '로컬 인증 모드';
-                if (supabaseBadge) supabaseBadge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/20 flex items-center gap-1.5 font-medium select-none';
-                if (headerAuthDot) headerAuthDot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-pulse';
-                if (headerAuthText) headerAuthText.textContent = '로컬 인증 모드';
-                if (headerAuthBadge) headerAuthBadge.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-300 text-xs font-medium shadow-sm';
+                if (supabaseBadge) supabaseBadge.className = 'hidden';
+                if (headerAuthBadge) headerAuthBadge.className = 'hidden';
             }
         }
 
