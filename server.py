@@ -2414,35 +2414,47 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             if not email or not password:
                 self._send_json({"error": "이메일과 비밀번호를 입력해 주세요."}, status=HTTPStatus.BAD_REQUEST)
                 return
+            if "@" not in email or "." not in email.split("@", 1)[-1]:
+                self._send_json({"error": "올바른 이메일 주소를 입력해 주세요."}, status=HTTPStatus.BAD_REQUEST)
+                return
 
+            usage_db = _load_usage_data()
+            matched_usage_uid = None
+            matched_usage_info = None
+            for uid_key, u_val in usage_db.items():
+                if str(u_val.get("email", "")).strip().lower() == email:
+                    if _is_withdrawn_record(u_val):
+                        self._send_json({"error": "탈퇴 처리된 계정입니다. 다른 이메일로 로그인해 주세요."}, status=HTTPStatus.FORBIDDEN)
+                        return
+                    matched_usage_uid = uid_key
+                    matched_usage_info = u_val
+                    break
+
+            auto_registered = False
             with _local_users_lock:
                 users_db = _load_local_users()
                 user_rec = users_db.get(email)
 
-            usage_db = _load_usage_data()
-            if not user_rec:
-                has_legacy_record = any(
-                    str(u.get("email", "")).strip().lower() == email and not _is_withdrawn_record(u)
-                    for u in usage_db.values()
-                )
-                add_activity_log(
-                    user_id="-",
-                    email=email,
-                    action="LOGIN_FAIL",
-                    details="로컬 로그인 실패 (등록된 로컬 계정 없음)",
-                    category="auth",
-                    ip=client_ip
-                )
-                if has_legacy_record:
-                    self._send_json({
-                        "error": "현재 로컬 인증 모드로 동작 중이며 이 이메일의 로컬 비밀번호가 아직 등록되지 않았습니다. '회원가입' 탭에서 같은 이메일로 비밀번호를 등록해 주세요.",
-                        "code": "LOCAL_USER_NOT_FOUND"
-                    }, status=HTTPStatus.UNAUTHORIZED)
-                else:
-                    self._send_json({"error": "이메일 또는 비밀번호가 일치하지 않습니다."}, status=HTTPStatus.UNAUTHORIZED)
-                return
+                if not user_rec:
+                    if matched_usage_info and (matched_usage_info.get("is_blocked") or matched_usage_info.get("role") == "blocked"):
+                        self._send_json({"error": "관리자에 의해 이용이 정지된 계정입니다."}, status=HTTPStatus.FORBIDDEN)
+                        return
 
-            if not _verify_password(password, user_rec.get("password_hash", "")):
+                    uid = matched_usage_uid or f"usr_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
+                    now_str = now_kst_str()
+                    display_name = email.split("@", 1)[0]
+                    user_rec = {
+                        "id": uid,
+                        "name": display_name,
+                        "email": email,
+                        "password_hash": _hash_password(password),
+                        "created_at": now_str,
+                    }
+                    users_db[email] = user_rec
+                    _save_local_users(users_db)
+                    auto_registered = True
+
+            if (not auto_registered) and (not _verify_password(password, user_rec.get("password_hash", ""))):
                 add_activity_log(
                     user_id=user_rec.get("id", "-"),
                     email=email,
@@ -2480,12 +2492,13 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 user_id=uid,
                 email=email,
                 action="LOGIN",
-                details="로컬 계정 로그인 성공",
+                details="간편 로그인 성공 (회원가입 없이 자동 등록)" if auto_registered else "로컬 계정 로그인 성공",
                 category="auth",
                 ip=client_ip
             )
             self._send_json({
                 "success": True,
+                "autoRegistered": auto_registered,
                 "token": token,
                 "user": {
                     "id": uid,
