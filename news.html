@@ -293,12 +293,23 @@
 
             <!-- [오른쪽 영역] AI 브리핑 및 심층 분석 (7칸/12) -->
             <section class="lg:col-span-7 space-y-4">
-                <div class="flex items-center justify-between border-b border-dark-850 pb-3">
+                <div class="flex items-center justify-between border-b border-dark-850 pb-3 gap-2">
                     <div class="flex items-center gap-2">
                         <span class="text-base">🤖</span>
                         <h3 class="text-sm font-bold text-slate-200 tracking-tight" id="result-title">Gemini AI 뉴스 브리핑 & 핵심 요약</h3>
                     </div>
-                    <span id="status-badge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-medium">대기 중</span>
+                    <div class="flex items-center gap-2">
+                        <button
+                            type="button"
+                            id="summary-send-email-btn"
+                            onclick="openKeywordAutoMail()"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 border border-sky-500/40 text-xs font-bold transition cursor-pointer"
+                        >
+                            <span>📧</span>
+                            <span>이메일로 바로 전송</span>
+                        </button>
+                        <span id="status-badge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-medium">대기 중</span>
+                    </div>
                 </div>
 
                 <!-- AI 분석 결과 카드 -->
