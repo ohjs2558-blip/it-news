@@ -1353,10 +1353,13 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             
             scrapbook_db = _load_scrapbook_data()
             items = scrapbook_db.get(user["id"], [])
+            subs_db = _load_mail_subscriptions()
+            user_subs = subs_db.get(user["id"], {})
             self._send_json({
                 "success": True,
                 "items": items,
-                "count": len(items)
+                "count": len(items),
+                "subscriptions": user_subs
             })
             return
 
@@ -1605,6 +1608,7 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 "addedCount": added_count,
                 "itemCount": len(user_items),
                 "items": user_items,
+                "subscriptions": user_subs,
                 "promptCategory": prompt_category,
                 "categoryCount": cat_counts.get(prompt_category, 0) if prompt_category else 0
             })
@@ -1686,11 +1690,11 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             scrapbook_db[user_id] = user_items
             _save_scrapbook_data(scrapbook_db)
 
+            subs_db = _load_mail_subscriptions()
+            user_subs = subs_db.get(user_id, {})
             prompt_category = None
             cat_count = 0
             if is_scrapped:
-                subs_db = _load_mail_subscriptions()
-                user_subs = subs_db.get(user_id, {})
                 cat_counts = {}
                 for it in user_items:
                     c = it.get("category") or detect_article_category(it.get("title", ""), it.get("description", ""))
@@ -1710,6 +1714,7 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 "isScrapped": is_scrapped,
                 "itemCount": len(user_items),
                 "items": user_items,
+                "subscriptions": user_subs,
                 "promptCategory": prompt_category,
                 "categoryCount": cat_count
             })
@@ -1771,7 +1776,7 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                     "email": email,
                     "sendTime": send_time,
                     "active": active,
-                    "dismissed": False,
+                    "dismissed": not active,
                     "updatedAt": now_kst_str()
                 }
                 _save_mail_subscriptions(subs_db)
@@ -1781,15 +1786,16 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                     user_id=user_id,
                     email=email,
                     action=action_type,
-                    details=f"[{category}] 매일 요약 메일 {send_time} {'활성화' if active else '해제'} (수신: {email})",
+                    details=f"[{category}] 매일 요약 메일 {send_time} {'활성화' if active else '취소(해제)'} (수신: {email})",
                     category="general",
                     ip=client_ip
                 )
 
                 self._send_json({
                     "success": True,
-                    "message": f"[{category}] 매일 {send_time} 자동 메일 전송이 {'활성화' if active else '해제'}되었습니다.",
-                    "subscription": subs_db[user_id][category]
+                    "message": f"[{category}] 매일 {send_time} 자동 메일 전송이 {'활성화' if active else '취소'}되었습니다.",
+                    "subscription": subs_db[user_id][category],
+                    "subscriptions": subs_db[user_id]
                 })
                 return
 
@@ -1834,7 +1840,8 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
 
             self._send_json({
                 "success": True,
-                "message": f"[{category}] 자동 전송 기능이 비활성화되었습니다."
+                "message": f"[{category}] 자동 전송 기능이 비활성화되었습니다.",
+                "subscriptions": subs_db[user_id]
             })
             return
 
