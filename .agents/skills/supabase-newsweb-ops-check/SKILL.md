@@ -43,3 +43,7 @@ description: >-
   1. Supabase 프로젝트 일시 중지(Paused) 또는 URL 변경 여부를 Supabase 대시보드에서 확인합니다.
   2. 프로젝트 복구 전까지 서비스는 `local_fallback` 모드로 자동 유지됩니다. 단, Render 무료 플랜(`plan: free`)에서는 재시작/재배포 시 로컬 파일(`local_users.json`)이 초기화될 수 있으므로 필요 시 Supabase 프로젝트 복구 후 `.env` 및 Render 환경변수를 갱신하고 재배포합니다.
 - **최종 보고**: `authMode`, `supabaseAuthSettings` 응답 코드, `hasServiceRoleKey` 여부, 각 JSON 저장소 상태, 후속 조치 필요 여부를 보고합니다.
+
+## 30분 주기 자동 점검 연동
+- **백엔드 데몬 (`server.py`)**: 30분(`1800초`)마다 `check_supabase_available(force=True)` 및 운영 JSON 저장소(`user_usage.json`, `local_users.json`, `user_scrapbook.json`, `auto_mail_subscriptions.json`, `activity_logs.json`) 무결성을 자동 검증하여 `ops_check_history.json`에 기록합니다.
+- **Antigravity 스케줄**: 에이전트 세션의 30분 주기 크론(`*/30 * * * *`)이 `check_supabase_ops`를 호출해 Supabase 연결 상태 및 저장소 무결성을 자동 점검합니다.

@@ -48,8 +48,18 @@ QUERY_LOGS_PATH = BASE_DIR / "query_logs.json"
 ACTIVITY_LOGS_PATH = BASE_DIR / "activity_logs.json"
 SCRAPBOOK_DB_PATH = BASE_DIR / "user_scrapbook.json"
 AUTO_MAIL_SUBSCRIPTIONS_PATH = BASE_DIR / "auto_mail_subscriptions.json"
+OPS_CHECK_HISTORY_PATH = BASE_DIR / "ops_check_history.json"
+OPS_CHECK_INTERVAL_SECONDS = 1800  # 30분마다 SKILL.md 기반 자동 점검
 REPORTS_DIR = BASE_DIR / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+_ops_check_lock = threading.Lock()
+_ops_scheduler_state = {
+    "enabled": True,
+    "intervalMinutes": 30,
+    "lastAutoCheckedAt": "",
+    "nextAutoCheckedAt": "",
+}
 
 # 역할별 기본 일일 한도
 ROLE_DEFAULTS = {
@@ -590,6 +600,237 @@ def create_excel_report_bytes(report_data):
             z.writestr(f'xl/worksheets/sheet{idx}.xml', ''.join(ws))
 
     return out.getvalue()
+
+def _load_ops_check_history():
+    """SKILL.md 자동/수동 운영 점검 이력 로드"""
+    if not OPS_CHECK_HISTORY_PATH.exists():
+        return []
+    try:
+        with open(OPS_CHECK_HISTORY_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+def _save_ops_check_history(history):
+    """SKILL.md 운영 점검 이력 저장 (최근 48건 유지)"""
+    try:
+        with open(OPS_CHECK_HISTORY_PATH, "w", encoding="utf-8") as f:
+            json.dump(history[:48], f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"[경고] 운영 점검 이력 저장 실패: {e}")
+
+def _build_ops_history_entry(result, trigger="manual"):
+    """운영 점검 결과에서 이력 요약 레코드 생성"""
+    lc = result.get("liveCheck") or {}
+    probe = lc.get("renderProbe") or {}
+    sc = result.get("supabaseCheck") or {}
+    storage_files = sc.get("storageFiles") or {}
+    storage_valid = all(
+        (not info.get("exists")) or info.get("validJson", False)
+        for info in storage_files.values()
+    ) if storage_files else True
+    skills = result.get("skills") or []
+    skills_active = sum(1 for s in skills if s.get("exists"))
+
+    live_ok = bool(probe.get("ok")) if lc else None
+    sb_ok = bool(sc.get("available")) if sc else None
+    overall_ok = (live_ok is not False) and storage_valid and (skills_active == len(skills))
+
+    return {
+        "checkedAt": result.get("checkedAt", now_kst_str()),
+        "trigger": trigger,
+        "overallOk": overall_ok,
+        "liveOk": live_ok,
+        "liveStatus": probe.get("status", 0) if lc else None,
+        "authMode": sc.get("authMode") if sc else None,
+        "supabaseAvailable": sb_ok,
+        "storageValid": storage_valid,
+        "activeAutoMailCount": lc.get("activeAutoMailCount") if lc else None,
+        "skillsActiveCount": skills_active,
+        "skillsTotalCount": len(skills),
+        "reason": sc.get("reason", "") if sc else "",
+    }
+
+def run_ops_check_suite(target="all", trigger="manual", record_history=False, next_check_at=None):
+    """SKILL.md 절차(뉴스웹 라이브 & Supabase 운영 점검) 실행 및 자동 점검 상태 반환"""
+    target = (target or "all").strip().lower()
+    checked_at = now_kst_str()
+
+    # 1. MCP 설정 요약 (비밀키 제외, 서버명/명령어만 노출)
+    mcp_servers = []
+    mcp_cfg_path = Path.home() / ".gemini" / "config" / "mcp_config.json"
+    if mcp_cfg_path.exists():
+        try:
+            mcp_data = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
+            for srv_name, srv_cfg in (mcp_data.get("mcpServers") or {}).items():
+                mcp_servers.append({
+                    "name": srv_name,
+                    "transport": "http" if srv_cfg.get("url") else "stdio",
+                    "command": srv_cfg.get("command") or srv_cfg.get("url") or "-"
+                })
+        except Exception:
+            pass
+
+    # 2. SKILL.md 절차 파일 로드
+    skills_meta = [
+        ("newsweb-live-check", "뉴스웹 라이브 점검 절차"),
+        ("supabase-newsweb-ops-check", "Supabase 뉴스웹 운영 점검 절차"),
+    ]
+    skills_info = []
+    for slug, label in skills_meta:
+        skill_path = BASE_DIR / ".agents" / "skills" / slug / "SKILL.md"
+        exists = skill_path.exists()
+        content = skill_path.read_text(encoding="utf-8") if exists else ""
+        skills_info.append({
+            "slug": slug,
+            "title": label,
+            "path": f".agents/skills/{slug}/SKILL.md",
+            "exists": exists,
+            "content": content
+        })
+
+    result = {
+        "success": True,
+        "checkedAt": checked_at,
+        "trigger": trigger,
+        "mcpServers": mcp_servers,
+        "mcpOpsScriptExists": (BASE_DIR / "mcp_newsweb_ops.py").exists(),
+        "skills": skills_info,
+    }
+
+    # 3. 라이브 점검
+    if target in ("all", "live"):
+        api_key, model_name = get_gemini_config()
+        smtp_cfg = get_smtp_config()
+        subs_db = _load_mail_subscriptions()
+        active_mail_subs = sum(
+            1
+            for u_subs in subs_db.values()
+            if isinstance(u_subs, dict)
+            for s in u_subs.values()
+            if isinstance(s, dict) and s.get("active")
+        )
+        usage_db = _load_usage_data()
+        today_str = today_kst_str()
+
+        live_probe = {"url": "https://it-news-gemini.onrender.com", "ok": False, "status": 0}
+        try:
+            req = urllib.request.Request("https://it-news-gemini.onrender.com/health")
+            with urllib.request.urlopen(req, timeout=5) as res:
+                live_probe = {"url": "https://it-news-gemini.onrender.com", "ok": res.status == 200, "status": res.status}
+        except Exception as e:
+            live_probe["error"] = str(e)
+
+        result["liveCheck"] = {
+            "service": "it-news-gemini",
+            "hasGeminiKey": bool(api_key),
+            "geminiModel": model_name,
+            "smtpConfigured": smtp_cfg.get("configured", False),
+            "activeAutoMailCount": active_mail_subs,
+            "totalUsers": len(usage_db),
+            "todayQueries": sum(u.get("used", 0) for u in usage_db.values() if u.get("date") == today_str),
+            "renderProbe": live_probe,
+        }
+
+    # 4. Supabase 운영 점검
+    if target in ("all", "supabase"):
+        sb_ok, sb_reason = check_supabase_available(force=True)
+        sb_url, sb_anon, sb_service = get_supabase_config()
+        storage_files = {}
+        for fname in [
+            "user_usage.json",
+            "local_users.json",
+            "user_scrapbook.json",
+            "auto_mail_subscriptions.json",
+            "activity_logs.json",
+        ]:
+            fpath = BASE_DIR / fname
+            if not fpath.exists():
+                storage_files[fname] = {"exists": False, "validJson": False, "count": 0}
+            else:
+                try:
+                    parsed = json.loads(fpath.read_text(encoding="utf-8"))
+                    storage_files[fname] = {
+                        "exists": True,
+                        "validJson": True,
+                        "count": len(parsed) if isinstance(parsed, (dict, list)) else 0,
+                    }
+                except Exception as e:
+                    storage_files[fname] = {"exists": True, "validJson": False, "error": str(e)}
+
+        result["supabaseCheck"] = {
+            "configured": bool(sb_url and sb_anon),
+            "available": sb_ok,
+            "authMode": "supabase" if sb_ok else "local_fallback",
+            "reason": "" if sb_ok else sb_reason,
+            "hasServiceRoleKey": bool(sb_service),
+            "storageFiles": storage_files,
+        }
+
+    # 5. 자동/수동 점검 이력 갱신 및 스케줄 메타데이터 첨부
+    with _ops_check_lock:
+        history = _load_ops_check_history()
+        if record_history:
+            entry = _build_ops_history_entry(result, trigger=trigger)
+            history.insert(0, entry)
+            history = history[:48]
+            _save_ops_check_history(history)
+
+        if trigger == "auto_30m":
+            _ops_scheduler_state["lastAutoCheckedAt"] = checked_at
+        elif not _ops_scheduler_state["lastAutoCheckedAt"]:
+            for item in history:
+                if item.get("trigger") == "auto_30m" and item.get("checkedAt"):
+                    _ops_scheduler_state["lastAutoCheckedAt"] = item["checkedAt"]
+                    break
+
+        if next_check_at:
+            _ops_scheduler_state["nextAutoCheckedAt"] = next_check_at
+
+        result["autoCheck"] = {
+            "enabled": _ops_scheduler_state["enabled"],
+            "intervalMinutes": _ops_scheduler_state["intervalMinutes"],
+            "lastAutoCheckedAt": _ops_scheduler_state["lastAutoCheckedAt"],
+            "nextAutoCheckedAt": _ops_scheduler_state["nextAutoCheckedAt"],
+            "historyCount": len(history),
+            "history": history[:12],
+        }
+
+    return result
+
+def _start_ops_check_background_scheduler():
+    """30분마다 SKILL.md 기반 뉴스웹 라이브 및 Supabase 운영 상태를 자동 점검하는 백그라운드 데몬"""
+    def _ops_loop():
+        time.sleep(3)
+        while True:
+            try:
+                next_dt = now_kst() + timedelta(seconds=OPS_CHECK_INTERVAL_SECONDS)
+                next_str = next_dt.strftime("%Y-%m-%d %H:%M:%S")
+                res = run_ops_check_suite(
+                    target="all",
+                    trigger="auto_30m",
+                    record_history=True,
+                    next_check_at=next_str,
+                )
+                lc = res.get("liveCheck") or {}
+                probe = lc.get("renderProbe") or {}
+                sc = res.get("supabaseCheck") or {}
+                live_txt = "정상(200)" if probe.get("ok") else f"경고({probe.get('status') or probe.get('error', '오류')})"
+                auth_txt = "Supabase" if sc.get("available") else "로컬폴백"
+                add_activity_log(
+                    user_id="system",
+                    email="scheduler@itnews.local",
+                    action="OPS_AUTO_CHECK",
+                    details=f"[30분 SKILL.md 자동점검] 라이브: {live_txt} · 인증모드: {auth_txt}",
+                    category="admin",
+                )
+            except Exception as e:
+                print(f"[SKILL.md 30분 자동 점검 오류] {e}")
+            time.sleep(OPS_CHECK_INTERVAL_SECONDS)
+
+    t = threading.Thread(target=_ops_loop, daemon=True)
+    t.start()
 
 def _start_daily_report_background_scheduler():
     """자정마다 전일 및 당일 보고서를 자동 집계/갱신하는 백그라운드 데몬 스레드"""
@@ -1477,117 +1718,8 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
 
             query_params = dict(q.split("=", 1) for q in url.query.split("&") if "=" in q)
             target = query_params.get("target", "all").strip().lower()
-
-            # 1. MCP 설정 요약 (비밀키 제외, 서버명/명령어만 노출)
-            mcp_servers = []
-            mcp_cfg_path = Path.home() / ".gemini" / "config" / "mcp_config.json"
-            if mcp_cfg_path.exists():
-                try:
-                    mcp_data = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
-                    for srv_name, srv_cfg in (mcp_data.get("mcpServers") or {}).items():
-                        mcp_servers.append({
-                            "name": srv_name,
-                            "transport": "http" if srv_cfg.get("url") else "stdio",
-                            "command": srv_cfg.get("command") or srv_cfg.get("url") or "-"
-                        })
-                except Exception:
-                    pass
-
-            # 2. SKILL.md 절차 파일 로드
-            skills_meta = [
-                ("newsweb-live-check", "뉴스웹 라이브 점검 절차"),
-                ("supabase-newsweb-ops-check", "Supabase 뉴스웹 운영 점검 절차"),
-            ]
-            skills_info = []
-            for slug, label in skills_meta:
-                skill_path = BASE_DIR / ".agents" / "skills" / slug / "SKILL.md"
-                exists = skill_path.exists()
-                content = skill_path.read_text(encoding="utf-8") if exists else ""
-                skills_info.append({
-                    "slug": slug,
-                    "title": label,
-                    "path": f".agents/skills/{slug}/SKILL.md",
-                    "exists": exists,
-                    "content": content
-                })
-
-            result = {
-                "success": True,
-                "checkedAt": now_kst_str(),
-                "mcpServers": mcp_servers,
-                "mcpOpsScriptExists": (BASE_DIR / "mcp_newsweb_ops.py").exists(),
-                "skills": skills_info,
-            }
-
-            # 3. 라이브 점검
-            if target in ("all", "live"):
-                api_key, model_name = get_gemini_config()
-                smtp_cfg = get_smtp_config()
-                subs_db = _load_mail_subscriptions()
-                active_mail_subs = sum(
-                    1
-                    for u_subs in subs_db.values()
-                    if isinstance(u_subs, dict)
-                    for s in u_subs.values()
-                    if isinstance(s, dict) and s.get("active")
-                )
-                usage_db = _load_usage_data()
-                today_str = today_kst_str()
-
-                live_probe = {"url": "https://it-news-gemini.onrender.com", "ok": False, "status": 0}
-                try:
-                    req = urllib.request.Request("https://it-news-gemini.onrender.com/health")
-                    with urllib.request.urlopen(req, timeout=5) as res:
-                        live_probe = {"url": "https://it-news-gemini.onrender.com", "ok": res.status == 200, "status": res.status}
-                except Exception as e:
-                    live_probe["error"] = str(e)
-
-                result["liveCheck"] = {
-                    "service": "it-news-gemini",
-                    "hasGeminiKey": bool(api_key),
-                    "geminiModel": model_name,
-                    "smtpConfigured": smtp_cfg.get("configured", False),
-                    "activeAutoMailCount": active_mail_subs,
-                    "totalUsers": len(usage_db),
-                    "todayQueries": sum(u.get("used", 0) for u in usage_db.values() if u.get("date") == today_str),
-                    "renderProbe": live_probe,
-                }
-
-            # 4. Supabase 운영 점검
-            if target in ("all", "supabase"):
-                sb_ok, sb_reason = check_supabase_available(force=True)
-                sb_url, sb_anon, sb_service = get_supabase_config()
-                storage_files = {}
-                for fname in [
-                    "user_usage.json",
-                    "local_users.json",
-                    "user_scrapbook.json",
-                    "auto_mail_subscriptions.json",
-                    "activity_logs.json",
-                ]:
-                    fpath = BASE_DIR / fname
-                    if not fpath.exists():
-                        storage_files[fname] = {"exists": False, "validJson": False, "count": 0}
-                    else:
-                        try:
-                            parsed = json.loads(fpath.read_text(encoding="utf-8"))
-                            storage_files[fname] = {
-                                "exists": True,
-                                "validJson": True,
-                                "count": len(parsed) if isinstance(parsed, (dict, list)) else 0,
-                            }
-                        except Exception as e:
-                            storage_files[fname] = {"exists": True, "validJson": False, "error": str(e)}
-
-                result["supabaseCheck"] = {
-                    "configured": bool(sb_url and sb_anon),
-                    "available": sb_ok,
-                    "authMode": "supabase" if sb_ok else "local_fallback",
-                    "reason": "" if sb_ok else sb_reason,
-                    "hasServiceRoleKey": bool(sb_service),
-                    "storageFiles": storage_files,
-                }
-
+            record_history = query_params.get("record", "0") in ("1", "true", "yes")
+            result = run_ops_check_suite(target=target, trigger="manual", record_history=record_history)
             self._send_json(result)
             return
 
@@ -2571,6 +2703,7 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
 
 def run(port=8000):
     _start_daily_report_background_scheduler()
+    _start_ops_check_background_scheduler()
     server_address = ("", port)
     httpd = ThreadingHTTPServer(server_address, NewsChatHandler)
     print(f"IT News & Gemini Chatbot 서버 시작: http://localhost:{port}")

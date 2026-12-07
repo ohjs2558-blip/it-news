@@ -320,19 +320,20 @@
         <section class="bg-dark-900 border border-emerald-500/30 rounded-2xl shadow-xl overflow-hidden">
             <div class="p-5 border-b border-dark-850 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h2 class="text-base font-bold text-white flex items-center gap-2">
+                    <h2 class="text-base font-bold text-white flex flex-wrap items-center gap-2">
                         <span>🛠️ MCP 연동 · 라이브 &amp; Supabase 운영 점검 절차 (SKILL.md)</span>
                         <span id="ops-mcp-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-medium">MCP 확인 중...</span>
+                        <span id="ops-auto-schedule-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/20 font-medium">⏱️ 30분 자동 점검 활성</span>
                     </h2>
                     <p class="text-xs text-slate-400">
-                        연결된 MCP 서버(<code class="text-sky-300">newsweb-ops</code>, <code class="text-sky-300">playwright</code>)와 표준 점검 절차(<code class="text-emerald-300">SKILL.md</code>)로 라이브 상태 및 Supabase 운영 상태를 즉시 점검합니다.
+                        연결된 MCP 서버(<code class="text-sky-300">newsweb-ops</code>, <code class="text-sky-300">playwright</code>)와 표준 점검 절차(<code class="text-emerald-300">SKILL.md</code>)로 30분마다 자동 점검하며, 즉시 수동 점검도 실행할 수 있습니다.
                     </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-                    <button type="button" id="run-live-ops-btn" onclick="runOpsCheck('live')" class="text-xs px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 font-semibold transition">
+                    <button type="button" id="run-live-ops-btn" onclick="runOpsCheck('live', true)" class="text-xs px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 font-semibold transition">
                         ⚡ 뉴스웹 라이브 점검 실행
                     </button>
-                    <button type="button" id="run-supabase-ops-btn" onclick="runOpsCheck('supabase')" class="text-xs px-3.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold transition">
+                    <button type="button" id="run-supabase-ops-btn" onclick="runOpsCheck('supabase', true)" class="text-xs px-3.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold transition">
                         🗄️ Supabase 운영 점검 실행
                     </button>
                 </div>
@@ -342,6 +343,21 @@
                 <!-- MCP 연결 상태 요약 -->
                 <div id="ops-mcp-servers-bar" class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                     <span>MCP 서버 정보를 불러오는 중입니다...</span>
+                </div>
+
+                <!-- 30분 자동 점검 스케줄 및 최근 점검 이력 -->
+                <div class="p-4 rounded-xl bg-dark-950/60 border border-sky-500/20 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 text-xs font-semibold text-sky-300">
+                            <span>⏱️ 30분 주기 SKILL.md 자동 점검 스케줄</span>
+                        </div>
+                        <div id="ops-auto-schedule-meta" class="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 font-mono">
+                            <span>최근 자동 점검: 확인 중...</span>
+                        </div>
+                    </div>
+                    <div id="ops-auto-history-list" class="flex flex-wrap gap-2 text-[11px] text-slate-400">
+                        <span>자동 점검 이력을 불러오는 중입니다...</span>
+                    </div>
                 </div>
 
                 <!-- 실시간 점검 결과 카드 2종 -->
@@ -386,6 +402,7 @@
         let currentLogCategory = 'all';
         let currentLogPage = 1;
         let currentLogPageSize = 20;
+        let opsAutoRefreshTimer = null;
 
         const authModal = document.getElementById('auth-guard-modal');
         const loginForm = document.getElementById('master-login-form');
@@ -500,10 +517,15 @@
             loadUsers();
             loadLogs();
             loadReportData();
-            runOpsCheck('all');
+            runOpsCheck('all', false);
+            if (!opsAutoRefreshTimer) {
+                opsAutoRefreshTimer = setInterval(() => {
+                    if (adminToken) runOpsCheck('all', false);
+                }, 30 * 60 * 1000);
+            }
         }
 
-        async function runOpsCheck(target = 'all') {
+        async function runOpsCheck(target = 'all', record = false) {
             if (!adminToken) return;
             const liveBtn = document.getElementById('run-live-ops-btn');
             const sbBtn = document.getElementById('run-supabase-ops-btn');
@@ -511,7 +533,8 @@
             if (sbBtn && (target === 'all' || target === 'supabase')) sbBtn.disabled = true;
 
             try {
-                const res = await fetch(`/api/admin/ops-check?target=${encodeURIComponent(target)}`, {
+                const recordParam = record ? '&record=1' : '';
+                const res = await fetch(`/api/admin/ops-check?target=${encodeURIComponent(target)}${recordParam}`, {
                     headers: { 'Authorization': `Bearer ${adminToken}` }
                 });
                 if (!res.ok) return;
@@ -582,6 +605,49 @@
                             <div class="pt-1 flex flex-wrap gap-1">${fileChips}</div>
                             <div class="text-[10px] text-slate-500 pt-1">최근 점검: ${escapeHtml(data.checkedAt || '')}</div>
                         `;
+                    }
+                }
+
+                // 30분 자동 점검 스케줄 및 이력 렌더링
+                const autoBadge = document.getElementById('ops-auto-schedule-badge');
+                const autoMeta = document.getElementById('ops-auto-schedule-meta');
+                const historyList = document.getElementById('ops-auto-history-list');
+                const autoCheck = data.autoCheck || {};
+                if (autoBadge) {
+                    autoBadge.textContent = autoCheck.enabled
+                        ? `⏱️ ${autoCheck.intervalMinutes || 30}분 자동 점검 활성`
+                        : '자동 점검 비활성';
+                }
+                if (autoMeta) {
+                    const lastAuto = autoCheck.lastAutoCheckedAt || '대기 중';
+                    const nextAuto = autoCheck.nextAutoCheckedAt || '계산 중';
+                    autoMeta.innerHTML = `
+                        <span>최근 자동 점검: <strong class="text-slate-200">${escapeHtml(lastAuto)}</strong></span>
+                        <span>다음 예정: <strong class="text-sky-300">${escapeHtml(nextAuto)}</strong></span>
+                        <span>대시보드 자동갱신: <strong class="text-emerald-300">30분</strong></span>
+                    `;
+                }
+                if (historyList) {
+                    const hist = autoCheck.history || [];
+                    if (hist.length === 0) {
+                        historyList.innerHTML = '<span class="text-slate-500">아직 기록된 자동 점검 이력이 없습니다.</span>';
+                    } else {
+                        historyList.innerHTML = hist.slice(0, 8).map(item => {
+                            const isAuto = item.trigger === 'auto_30m';
+                            const okCls = item.overallOk
+                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                                : 'bg-amber-500/10 border-amber-500/30 text-amber-300';
+                            const liveTxt = item.liveOk === null ? '' : (item.liveOk ? '라이브 정상' : `라이브(${item.liveStatus || '오류'})`);
+                            const authTxt = item.authMode ? (item.authMode === 'supabase' ? 'Supabase' : '로컬폴백') : '';
+                            const detailTxt = [liveTxt, authTxt].filter(Boolean).join(' · ') || '점검 완료';
+                            return `
+                                <div class="px-2.5 py-1 rounded-lg border ${okCls} font-mono flex items-center gap-1.5">
+                                    <span class="px-1.5 py-0.2 rounded bg-dark-950/70 text-[10px]">${isAuto ? '자동30분' : '수동'}</span>
+                                    <span>${escapeHtml(item.checkedAt || '')}</span>
+                                    <span class="text-slate-300 font-sans">(${escapeHtml(detailTxt)})</span>
+                                </div>
+                            `;
+                        }).join('');
                     }
                 }
 
@@ -875,6 +941,9 @@
                             break;
                         case 'EMAIL_NEWS_SEND':
                             actionBadge = '<span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-semibold text-[10px]">이메일발송</span>';
+                            break;
+                        case 'OPS_AUTO_CHECK':
+                            actionBadge = '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold text-[10px]">SKILL자동점검</span>';
                             break;
                         default:
                             actionBadge = `<span class="px-2 py-0.5 rounded-full bg-dark-850 text-slate-400 text-[10px]">${escapeHtml(l.action)}</span>`;
