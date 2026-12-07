@@ -1435,13 +1435,36 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
                 return
 
             logs = _load_activity_logs()
-            # 쿼리 파라미터 필터링 (예: ?category=ai 또는 ?category=auth)
+            # 쿼리 파라미터 필터링 (예: ?category=ai&page=1&pageSize=20)
             query_params = dict(q.split("=", 1) for q in url.query.split("&") if "=" in q)
             cat_filter = query_params.get("category", "").strip().lower()
             if cat_filter and cat_filter != "all":
                 logs = [l for l in logs if l.get("category", "").lower() == cat_filter]
 
-            self._send_json({"logs": logs[:200]})
+            try:
+                page = max(1, int(query_params.get("page", "1")))
+            except ValueError:
+                page = 1
+            try:
+                raw_size = int(query_params.get("pageSize", "20"))
+            except ValueError:
+                raw_size = 20
+            page_size = max(10, min(100, raw_size))
+
+            total = len(logs)
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            if page > total_pages:
+                page = total_pages
+            start_idx = (page - 1) * page_size
+            paged_logs = logs[start_idx:start_idx + page_size]
+
+            self._send_json({
+                "logs": paged_logs,
+                "total": total,
+                "page": page,
+                "pageSize": page_size,
+                "totalPages": total_pages
+            })
             return
 
         # ----------------- 관리자 보고서 및 엑셀 다운로드 API -----------------
