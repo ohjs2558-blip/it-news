@@ -1,5 +1,8 @@
 import json
 import os
+import re
+import subprocess
+import importlib.util
 import sys
 import time
 import threading
@@ -50,11 +53,14 @@ ACTIVITY_LOGS_PATH = BASE_DIR / "activity_logs.json"
 SCRAPBOOK_DB_PATH = BASE_DIR / "user_scrapbook.json"
 AUTO_MAIL_SUBSCRIPTIONS_PATH = BASE_DIR / "auto_mail_subscriptions.json"
 OPS_CHECK_HISTORY_PATH = BASE_DIR / "ops_check_history.json"
+PLAYWRIGHT_CHECK_HISTORY_PATH = BASE_DIR / "playwright_check_history.json"
 OPS_CHECK_INTERVAL_SECONDS = 1800  # 30분마다 SKILL.md 기반 자동 점검
 REPORTS_DIR = BASE_DIR / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 _ops_check_lock = threading.Lock()
+_playwright_check_lock = threading.Lock()
+_server_listen_port = 8000
 _ops_scheduler_state = {
     "enabled": True,
     "intervalMinutes": 30,
@@ -800,6 +806,158 @@ def run_ops_check_suite(target="all", trigger="manual", record_history=False, ne
 
     return result
 
+
+def is_playwright_available():
+    """서버 환경에 Python Playwright 패키지 및 test_news_page.py가 준비되어 있는지 확인."""
+    test_script = BASE_DIR / "test_news_page.py"
+    if not test_script.exists():
+        return False
+    return importlib.util.find_spec("playwright") is not None
+
+
+def _load_playwright_history():
+    if not PLAYWRIGHT_CHECK_HISTORY_PATH.exists():
+        return []
+    try:
+        data = json.loads(PLAYWRIGHT_CHECK_HISTORY_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_playwright_history(history):
+    try:
+        PLAYWRIGHT_CHECK_HISTORY_PATH.write_text(
+            json.dumps(history[:30], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception as e:
+        print(f"[경고] Playwright 점검 이력 저장 실패: {e}")
+
+
+def _parse_playwright_output(output):
+    """test_news_page.py 표준 출력에서 항목별 Pass/Fail 및 콘솔 에러 수를 파싱."""
+    results = []
+    for line in (output or "").splitlines():
+        m = re.match(r"^\[(✅ PASS|❌ FAIL)\]\s+([^:]+):\s*(.*)$", line.strip())
+        if m:
+            results.append({
+                "passed": m.group(1) == "✅ PASS",
+                "name": m.group(2).strip(),
+                "message": m.group(3).strip(),
+            })
+    err_match = re.search(r"발생한 브라우저 콘솔 에러 \((\d+)건\)", output or "")
+    console_error_count = int(err_match.group(1)) if err_match else 0
+    return results, console_error_count
+
+
+def _record_playwright_entry(entry, log_user_id="system", log_email="admin@itnews.local", ip="-"):
+    with _playwright_check_lock:
+        history = _load_playwright_history()
+        history.insert(0, entry)
+        history = history[:30]
+        _save_playwright_history(history)
+
+    passed_cnt = entry.get("passedCount", 0)
+    total_cnt = entry.get("totalCount", 0)
+    mode_label = entry.get("modeLabel", entry.get("mode", "playwright"))
+    add_activity_log(
+        user_id=log_user_id,
+        email=log_email,
+        action="PLAYWRIGHT_CHECK",
+        details=f"[Playwright 자동점검/{mode_label}] {entry.get('targetUrl', '')} -> {passed_cnt}/{total_cnt} 통과 ({entry.get('elapsedMs', 0)}ms)",
+        category="admin",
+        ip=ip,
+    )
+    return history
+
+
+def run_playwright_e2e_check(target="local", trigger="manual", log_user_id="system", log_email="admin@itnews.local", ip="-"):
+    """서버 측 Playwright(test_news_page.py) 실행. 미설치 환경이면 브라우저 내장 E2E 폴백 안내 반환."""
+    target = (target or "local").strip().lower()
+    target_url = (
+        f"http://127.0.0.1:{_server_listen_port}"
+        if target == "local"
+        else "https://it-news-gemini.onrender.com"
+    )
+    pw_available = is_playwright_available()
+    if not pw_available:
+        with _playwright_check_lock:
+            history = _load_playwright_history()
+        return {
+            "success": True,
+            "playwrightAvailable": False,
+            "fallbackRecommended": True,
+            "target": target,
+            "targetUrl": target_url,
+            "reason": "서버 환경에 Playwright/Chromium이 설치되어 있지 않아 브라우저 내장 E2E 점검으로 자동 전환합니다.",
+            "history": history[:10],
+        }
+
+    test_script = BASE_DIR / "test_news_page.py"
+    start_ts = time.time()
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(test_script), "--url", target_url],
+            cwd=str(BASE_DIR),
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        elapsed_ms = round((time.time() - start_ts) * 1000)
+        output = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip()
+        results, console_error_count = _parse_playwright_output(output)
+        passed_count = sum(1 for r in results if r.get("passed"))
+        total_count = len(results)
+        overall_ok = (proc.returncode == 0) and (total_count > 0) and (passed_count == total_count)
+
+        # 브라우저 바이너리 미설치 등 런타임 불가 오류 감지 시 브라우저 내장 E2E 폴백 허용
+        if total_count == 0 and ("Executable doesn't exist" in output or "No module named" in output):
+            with _playwright_check_lock:
+                history = _load_playwright_history()
+            return {
+                "success": True,
+                "playwrightAvailable": False,
+                "fallbackRecommended": True,
+                "target": target,
+                "targetUrl": target_url,
+                "reason": "서버에 Chromium 브라우저 바이너리가 없어 브라우저 내장 E2E 점검으로 자동 전환합니다.",
+                "rawOutput": output[:1200],
+                "history": history[:10],
+            }
+
+        entry = {
+            "checkedAt": now_kst_str(),
+            "trigger": trigger,
+            "mode": "server_playwright",
+            "modeLabel": "Playwright Chromium",
+            "target": target,
+            "targetUrl": target_url,
+            "overallOk": overall_ok,
+            "passedCount": passed_count,
+            "totalCount": total_count,
+            "consoleErrorCount": console_error_count,
+            "elapsedMs": elapsed_ms,
+            "results": results,
+            "rawOutput": output[-3000:],
+        }
+        history = _record_playwright_entry(entry, log_user_id=log_user_id, log_email=log_email, ip=ip)
+        return {
+            "success": True,
+            "playwrightAvailable": True,
+            "fallbackRecommended": False,
+            "entry": entry,
+            "history": history[:10],
+        }
+    except Exception as e:
+        elapsed_ms = round((time.time() - start_ts) * 1000)
+        return {
+            "success": False,
+            "playwrightAvailable": pw_available,
+            "error": str(e),
+            "elapsedMs": elapsed_ms,
+        }
+
 def _start_ops_check_background_scheduler():
     """30분마다 SKILL.md 기반 뉴스웹 라이브 및 Supabase 운영 상태를 자동 점검하는 백그라운드 데몬"""
     def _ops_loop():
@@ -826,6 +984,13 @@ def _start_ops_check_background_scheduler():
                     details=f"[30분 SKILL.md 자동점검] 라이브: {live_txt} · 인증모드: {auth_txt}",
                     category="admin",
                 )
+                if is_playwright_available():
+                    run_playwright_e2e_check(
+                        target="local",
+                        trigger="auto_30m",
+                        log_user_id="system",
+                        log_email="scheduler@itnews.local",
+                    )
             except Exception as e:
                 print(f"[SKILL.md 30분 자동 점검 오류] {e}")
             time.sleep(OPS_CHECK_INTERVAL_SECONDS)
@@ -1871,6 +2036,24 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             self._send_json(result)
             return
 
+        if url.path == "/api/admin/playwright-check":
+            token = self._extract_token()
+            admin_user, err = self._require_admin(token)
+            if err:
+                self._send_json({"error": err}, status=HTTPStatus.FORBIDDEN)
+                return
+
+            with _playwright_check_lock:
+                history = _load_playwright_history()
+            self._send_json({
+                "success": True,
+                "playwrightAvailable": is_playwright_available(),
+                "serverPort": _server_listen_port,
+                "latest": history[0] if history else None,
+                "history": history[:10],
+            })
+            return
+
         if url.path == "/api/admin/reports":
             token = self._extract_token()
             admin_user, err = self._require_admin(token)
@@ -2714,6 +2897,74 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             })
             return
 
+        # ----------------- 관리자 Playwright 자동 E2E 점검 실행/저장 -----------------
+        if url.path == "/api/admin/playwright-check":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_data = json.loads(self.rfile.read(content_length).decode("utf-8")) if content_length > 0 else {}
+
+            token = self._extract_token(post_data)
+            admin_user, err = self._require_admin(token)
+            if err:
+                self._send_json({"error": err}, status=HTTPStatus.FORBIDDEN)
+                return
+
+            action = str(post_data.get("action", "run")).strip().lower()
+            target = str(post_data.get("target", "local")).strip().lower()
+            trigger = str(post_data.get("trigger", "manual")).strip()
+
+            if action == "save_browser_report":
+                raw_results = post_data.get("results") or []
+                results = [
+                    {
+                        "name": str(r.get("name", ""))[:120],
+                        "passed": bool(r.get("passed")),
+                        "message": str(r.get("message", ""))[:300],
+                    }
+                    for r in raw_results if isinstance(r, dict)
+                ]
+                passed_count = sum(1 for r in results if r["passed"])
+                total_count = len(results)
+                console_errors = post_data.get("consoleErrors") or []
+                entry = {
+                    "checkedAt": now_kst_str(),
+                    "trigger": trigger,
+                    "mode": "browser_e2e",
+                    "modeLabel": "브라우저 내장 E2E",
+                    "target": target,
+                    "targetUrl": str(post_data.get("targetUrl", "")),
+                    "overallOk": (total_count > 0) and (passed_count == total_count) and (len(console_errors) == 0),
+                    "passedCount": passed_count,
+                    "totalCount": total_count,
+                    "consoleErrorCount": len(console_errors),
+                    "elapsedMs": int(post_data.get("elapsedMs", 0) or 0),
+                    "results": results,
+                    "consoleErrors": [str(e)[:250] for e in console_errors[:10]],
+                }
+                history = _record_playwright_entry(
+                    entry,
+                    log_user_id=admin_user.get("id", "admin"),
+                    log_email=admin_user.get("email", "admin"),
+                    ip=client_ip,
+                )
+                self._send_json({
+                    "success": True,
+                    "playwrightAvailable": is_playwright_available(),
+                    "entry": entry,
+                    "history": history[:10],
+                })
+                return
+
+            res_data = run_playwright_e2e_check(
+                target=target,
+                trigger=trigger,
+                log_user_id=admin_user.get("id", "admin"),
+                log_email=admin_user.get("email", "admin"),
+                ip=client_ip,
+            )
+            status_code = HTTPStatus.OK if res_data.get("success", True) else HTTPStatus.INTERNAL_SERVER_ERROR
+            self._send_json(res_data, status=status_code)
+            return
+
         # ----------------- 관리자 사용자 권한 및 설정 변경 -----------------
         if url.path == "/api/admin/update-user":
             content_length = int(self.headers.get("Content-Length", 0))
@@ -2955,6 +3206,8 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
 def run(port=8000):
+    global _server_listen_port
+    _server_listen_port = int(port)
     _start_daily_report_background_scheduler()
     _start_ops_check_background_scheduler()
     server_address = ("", port)

@@ -11,3 +11,4 @@ local_users.json
 .local_auth_secret
 ops_check_history.json
 admin_credentials.json
+playwright_check_history.json
