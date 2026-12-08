@@ -165,8 +165,11 @@ def _save_mail_subscriptions(data):
 def get_smtp_config():
     """이메일 전송을 위한 SMTP 설정 로드"""
     load_env_file()
-    host = os.environ.get("SMTP_HOST", "").strip() or "smtp.gmail.com"
-    port_str = os.environ.get("SMTP_PORT", "").strip() or "587"
+    raw_host = os.environ.get("SMTP_HOST", "").strip().strip('"').strip("'")
+    host = raw_host or "smtp.gmail.com"
+    if "@" in host or " " in host:
+        host = "smtp.gmail.com"
+    port_str = os.environ.get("SMTP_PORT", "").strip().strip('"').strip("'") or "587"
     try:
         port = int(port_str)
     except ValueError:
@@ -272,8 +275,8 @@ def send_news_email(target_email, category_name, summary_text, articles):
             print(f"[이메일 발송 성공] SMTP 전송 완료 -> {clean_target} ({category_name})")
             return True, f"'{clean_target}'(으)로 뉴스 요약본이 성공적으로 전송되었습니다."
         except Exception as e:
-            print(f"[SMTP 전송 오류] {e}")
-            return False, f"이메일 전송 중 SMTP 오류가 발생했습니다: {e}"
+            print(f"[SMTP 전송 오류] host={smtp_cfg['host']}, port={smtp_cfg['port']} -> {e}")
+            return False, f"이메일 전송 중 SMTP 오류가 발생했습니다 (host={smtp_cfg['host']}, port={smtp_cfg['port']}): {e}"
     else:
         print(f"[이메일 발송 실패] SMTP 미설정 상태 - 수신자: {clean_target}, 분야: {category_name}")
         return False, "SMTP 메일 서버 설정(SMTP_HOST, SMTP_USER, SMTP_PASSWORD)이 되어 있지 않아 이메일을 발송할 수 없습니다."
@@ -1777,7 +1780,7 @@ def fetch_news_articles(query, limit=8):
     """Google News RSS에서 검색된 실제 뉴스 기사 목록을 가져옵니다."""
     articles = []
     try:
-        encoded_query = quote_plus(query)
+        encoded_query = quote_plus(f"{query} when:7d")
         rss_url = f"https://news.google.com/rss/search?q={encoded_query}&hl=ko&gl=KR&ceid=KR:ko"
         req = urllib.request.Request(
             rss_url,
