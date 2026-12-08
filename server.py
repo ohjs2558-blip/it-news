@@ -251,6 +251,29 @@ def send_news_email(target_email, category_name, summary_text, articles):
     </html>
     """
 
+    gas_webhook_url = os.environ.get("GAS_MAIL_WEBHOOK_URL", "").strip().strip('"').strip("'")
+    if gas_webhook_url:
+        try:
+            payload = json.dumps({
+                "to": clean_target,
+                "subject": f"[IT News] '{category_name}' 매일 최신 뉴스 AI 요약 브리핑",
+                "htmlBody": html_content,
+                "textBody": summary_text,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                gas_webhook_url,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                resp_body = resp.read().decode("utf-8", errors="ignore")
+                print(f"[이메일 발송 성공] Google Apps Script 전송 완료 -> {clean_target} ({category_name}): {resp_body[:200]}")
+                return True, f"'{clean_target}'(으)로 AI 요약 뉴스 메일이 성공적으로 전송되었습니다."
+        except Exception as e:
+            print(f"[Google Apps Script 전송 오류] {e}")
+            return False, f"이메일 전송 중 오류가 발생했습니다 (Google Apps Script): {e}"
+
     if smtp_cfg["configured"]:
         import socket
         last_err = None
