@@ -254,11 +254,15 @@ def send_news_email(target_email, category_name, summary_text, articles):
     gas_webhook_url = os.environ.get("GAS_MAIL_WEBHOOK_URL", "").strip().strip('"').strip("'")
     if gas_webhook_url:
         try:
+            plain_articles = "\n".join(
+                [f"- {a.get('title', '')} ({a.get('source', 'IT News')}): {a.get('link', '')}" for a in (articles or [])[:5]]
+            )
+            full_text_body = f"[IT News] {category_name} AI 뉴스 브리핑\n\n{summary_text or '요약 내용이 없습니다.'}\n\n[주요 최신 기사]\n{plain_articles}"
             payload = json.dumps({
                 "to": clean_target,
-                "subject": f"[IT News] '{category_name}' 매일 최신 뉴스 AI 요약 브리핑",
+                "subject": f"[IT News] '{category_name}' 최신 뉴스 AI 요약 브리핑 ({now_kst().strftime('%m/%d %H:%M')})",
                 "htmlBody": html_content,
-                "textBody": summary_text,
+                "textBody": full_text_body,
             }).encode("utf-8")
             req = urllib.request.Request(
                 gas_webhook_url,
