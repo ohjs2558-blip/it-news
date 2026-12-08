@@ -252,31 +252,49 @@ def send_news_email(target_email, category_name, summary_text, articles):
     """
 
     if smtp_cfg["configured"]:
+        import socket
+        last_err = None
+        # Render 등 클라우드 환경에서 IPv6 미지원으로 인한 [Errno 101] Network is unreachable 방지
+        orig_getaddrinfo = socket.getaddrinfo
+        def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+            return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+
         try:
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = f"[IT News] '{category_name}' 매일 최신 뉴스 AI 요약 브리핑"
-            msg["From"] = smtp_cfg["from_email"]
-            msg["To"] = clean_target
+            socket.getaddrinfo = _ipv4_getaddrinfo
+            ports_to_try = [smtp_cfg["port"]]
+            if smtp_cfg["port"] == 587:
+                ports_to_try.append(465)
 
-            part_text = MIMEText(summary_text, "plain", "utf-8")
-            part_html = MIMEText(html_content, "html", "utf-8")
-            msg.attach(part_text)
-            msg.attach(part_html)
+            for try_port in ports_to_try:
+                try:
+                    msg = MIMEMultipart("alternative")
+                    msg["Subject"] = f"[IT News] '{category_name}' 매일 최신 뉴스 AI 요약 브리핑"
+                    msg["From"] = smtp_cfg["from_email"]
+                    msg["To"] = clean_target
 
-            if smtp_cfg["port"] == 465:
-                server = smtplib.SMTP_SSL(smtp_cfg["host"], smtp_cfg["port"], timeout=10)
-            else:
-                server = smtplib.SMTP(smtp_cfg["host"], smtp_cfg["port"], timeout=10)
-                server.starttls()
+                    part_text = MIMEText(summary_text, "plain", "utf-8")
+                    part_html = MIMEText(html_content, "html", "utf-8")
+                    msg.attach(part_text)
+                    msg.attach(part_html)
 
-            server.login(smtp_cfg["user"], smtp_cfg["password"])
-            server.sendmail(smtp_cfg["from_email"], [clean_target], msg.as_string())
-            server.quit()
-            print(f"[이메일 발송 성공] SMTP 전송 완료 -> {clean_target} ({category_name})")
-            return True, f"'{clean_target}'(으)로 뉴스 요약본이 성공적으로 전송되었습니다."
-        except Exception as e:
-            print(f"[SMTP 전송 오류] host={smtp_cfg['host']}, port={smtp_cfg['port']} -> {e}")
-            return False, f"이메일 전송 중 SMTP 오류가 발생했습니다 (host={smtp_cfg['host']}, port={smtp_cfg['port']}): {e}"
+                    if try_port == 465:
+                        server = smtplib.SMTP_SSL(smtp_cfg["host"], try_port, timeout=10)
+                    else:
+                        server = smtplib.SMTP(smtp_cfg["host"], try_port, timeout=10)
+                        server.starttls()
+
+                    server.login(smtp_cfg["user"], smtp_cfg["password"])
+                    server.sendmail(smtp_cfg["from_email"], [clean_target], msg.as_string())
+                    server.quit()
+                    print(f"[이메일 발송 성공] SMTP 전송 완료 (port={try_port}) -> {clean_target} ({category_name})")
+                    return True, f"'{clean_target}'(으)로 뉴스 요약본이 성공적으로 전송되었습니다."
+                except Exception as e:
+                    last_err = e
+                    print(f"[SMTP 전송 시도 실패] host={smtp_cfg['host']}, port={try_port} -> {e}")
+        finally:
+            socket.getaddrinfo = orig_getaddrinfo
+
+        return False, f"이메일 전송 중 SMTP 오류가 발생했습니다 (host={smtp_cfg['host']}, port={smtp_cfg['port']}): {last_err}"
     else:
         print(f"[이메일 발송 실패] SMTP 미설정 상태 - 수신자: {clean_target}, 분야: {category_name}")
         return False, "SMTP 메일 서버 설정(SMTP_HOST, SMTP_USER, SMTP_PASSWORD)이 되어 있지 않아 이메일을 발송할 수 없습니다."
