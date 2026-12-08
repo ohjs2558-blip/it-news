@@ -93,9 +93,13 @@
         .code-pill {
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
+        html, body {
+            overflow-x: hidden;
+            max-width: 100%;
+        }
     </style>
 </head>
-<body class="bg-dark-950 text-slate-100 min-h-screen flex flex-col selection:bg-brand-accent selection:text-dark-950">
+<body class="bg-dark-950 text-slate-100 min-h-screen flex flex-col overflow-x-hidden selection:bg-brand-accent selection:text-dark-950">
 
     <!-- 상단 네비게이션 헤더 -->
     <header class="border-b border-dark-850 bg-dark-900/80 backdrop-blur sticky top-0 z-30">

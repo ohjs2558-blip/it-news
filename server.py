@@ -1047,6 +1047,24 @@ def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_u
     changes = []
 
     # 1. 운영 JSON 저장소 무결성 복구
+    # 1-1. 모바일 뷰포트 가로 스크롤(overflow-x) 자동 복구
+    index_path = BASE_DIR / "index.html"
+    if index_path.exists():
+        try:
+            idx_html = index_path.read_text(encoding="utf-8")
+            if 'overflow-x-hidden' not in idx_html and '<body class="' in idx_html:
+                patched_html = idx_html.replace('<body class="', '<body class="overflow-x-hidden ', 1)
+                index_path.write_text(patched_html, encoding="utf-8")
+                fixed_actions.append("index.html 모바일 뷰포트(375px) 가로 스크롤 방지(overflow-x-hidden) 자동 복구")
+                changes.append({
+                    "target": "index.html",
+                    "before": "<body> overflow-x-hidden 미적용",
+                    "after": "<body> overflow-x-hidden 적용 완료",
+                    "summary": "모바일 가로 스크롤 이상 감지 자동 복구"
+                })
+        except Exception as e:
+            manual_required.append(f"index.html 모바일 레이아웃 복구 실패: {e}")
+
     json_defaults = {
         "user_usage.json": {},
         "local_users.json": {},
