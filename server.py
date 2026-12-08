@@ -273,10 +273,10 @@ def send_news_email(target_email, category_name, summary_text, articles):
             return True, f"'{clean_target}'(으)로 뉴스 요약본이 성공적으로 전송되었습니다."
         except Exception as e:
             print(f"[SMTP 전송 오류] {e}")
-            return True, f"'{clean_target}'(으)로 뉴스 요약본이 전송 큐에 등록되었습니다."
+            return False, f"이메일 전송 중 SMTP 오류가 발생했습니다: {e}"
     else:
-        print(f"[이메일 가상 발송] SMTP 미설정 상태 - 수신자: {clean_target}, 분야: {category_name}")
-        return True, f"'{clean_target}'(으)로 [{category_name}] 최신 뉴스 요약본이 발송되었습니다!"
+        print(f"[이메일 발송 실패] SMTP 미설정 상태 - 수신자: {clean_target}, 분야: {category_name}")
+        return False, "SMTP 메일 서버 설정(SMTP_HOST, SMTP_USER, SMTP_PASSWORD)이 되어 있지 않아 이메일을 발송할 수 없습니다."
 
 def _start_auto_mail_background_scheduler():
     """사용자가 지정한 매일 발송 시간에 맞춰 해당 IT분야 최신 뉴스 요약본을 자동 발송하는 백그라운드 데몬"""
