@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IT News Gemini — 뉴스웹 &amp; 관리자웹 UI 기능 소개 발표 자료</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif; }
+        .slide { display: none; }
+        .slide.active { display: flex; }
+        /* 소개용 정적 UI 목업: 클릭/입력 비활성화 */
+        .mockup-box { pointer-events: none; user-select: none; }
+        .mockup-box input, .mockup-box button, .mockup-box select { pointer-events: none; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between select-none">
+
+    <!-- 상단 진행 바 -->
+    <header class="px-6 py-3 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/70 backdrop-blur">
+        <div class="flex items-center gap-2.5">
+            <span class="text-xl">📰</span>
+            <span class="font-bold text-sm tracking-tight text-sky-400">IT News Gemini — 뉴스웹 &amp; 관리자웹 UI 기능 소개</span>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-slate-400">
+            <span id="slide-counter" class="font-mono font-semibold text-slate-200">1 / 7</span>
+            <span class="hidden sm:inline text-slate-500">| ← → 키보드 이동 · 하단 도트 클릭</span>
+        </div>
+    </header>
+
+    <!-- 슬라이드 본문 영역 -->
+    <main class="flex-1 flex items-center justify-center p-3 sm:p-6">
+        <div class="w-full max-w-6xl bg-slate-900/90 border border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-8 min-h-[580px] flex flex-col justify-center">
+
+            <!-- Slide 1: 표지 -->
+            <section class="slide active flex-col justify-center items-center text-center space-y-6">
+                <span class="px-3.5 py-1 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 text-xs font-bold">2026-12-08 서비스 &amp; 관리자 UI 소개</span>
+                <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">IT News Gemini</h1>
+                <p class="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
+                    실제 <strong class="text-sky-400">뉴스웹(index.html)</strong>과 <strong class="text-purple-400">관리자웹(admin.html)</strong> UI로 살펴보는<br>
+                    AI 뉴스 브리핑 · 스크랩 · 자동 메일 · 권한/로그 관리 · MCP &amp; Playwright 운영 플랫폼
+                </p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-xs text-slate-300 max-w-3xl w-full">
+                    <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
+                        <div class="text-lg mb-1">📰</div>
+                        <div class="font-bold text-white">뉴스웹 (전체 UI 1장)</div>
+                        <div class="text-[11px] text-slate-400">검색·AI브리핑·스크랩·메일</div>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
+                        <div class="text-lg mb-1">👥</div>
+                        <div class="font-bold text-white">사용자 &amp; 권한</div>
+                        <div class="text-[11px] text-slate-400">등록 사용자·계정별 권한</div>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
+                        <div class="text-lg mb-1">📑</div>
+                        <div class="font-bold text-white">보고서 &amp; 로그</div>
+                        <div class="text-[11px] text-slate-400">엑셀 다운로드·활동 로그</div>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
+                        <div class="text-lg mb-1">🔌</div>
+                        <div class="font-bold text-white">MCP &amp; Playwright</div>
+                        <div class="text-[11px] text-slate-400">운영 점검 · 6단계 E2E</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Slide 2: 뉴스웹 전체 화면 UI (실제 index.html 그대로 + 기능별 네모 박스 오버레이) -->
+            <section class="slide flex-col justify-center space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-xs font-bold text-emerald-400 uppercase">뉴스웹 전체 화면 UI · 실제 화면 기반 기능 안내</div>
+                        <h2 class="text-xl sm:text-2xl font-bold text-white">뉴스웹(index.html) 실제 전체 화면 &amp; 기능별 표시</h2>
+                    </div>
+                    <span class="text-xs text-slate-400 hidden sm:inline">실제 index.html 화면 + 네모 박스 오버레이</span>
+                </div>
+
+                <!-- 실제 index.html 화면(좌측 74%) + 우측 여백(26%)에 설명 카드 배치 -->
+                <div id="newsweb-stage" class="mockup-box relative w-full h-[560px] rounded-2xl overflow-hidden border border-slate-700 bg-slate-950">
+                    <!-- 실제 뉴스웹 화면 그대로 임베드 (우측 여백 확보를 위해 52% 스케일) -->
+                    <iframe id="newsweb-preview-iframe" src="index.html?preview_login=1" title="뉴스웹 전체 화면" tabindex="-1"
+                        class="w-[142%] h-[192%] origin-top-left scale-[0.52] border-0 pointer-events-none bg-slate-950"></iframe>
+
+                    <!-- SVG 연결선 레이어 -->
+                    <svg id="callout-svg" class="absolute inset-0 w-full h-full pointer-events-none"></svg>
+
+                    <!-- 타겟 위치 표시용 얇은 네모 박스 (글자 위에 정확히 위치) -->
+                    <div id="box-scrap" class="absolute z-20 rounded border-2 border-sky-400 bg-sky-500/10 pointer-events-none" style="top:16px; left:46%; width:76px; height:22px;"></div>
+                    <div id="box-search" class="absolute z-20 rounded border-2 border-emerald-400 bg-emerald-500/10 pointer-events-none" style="top:126px; left:52%; width:74px; height:24px;"></div>
+                    <div id="box-news" class="absolute z-20 rounded border-2 border-amber-400 bg-amber-500/10 pointer-events-none" style="top:216px; left:4%; width:130px; height:22px;"></div>
+                    <div id="box-ai" class="absolute z-20 rounded border-2 border-purple-400 bg-purple-500/10 pointer-events-none" style="top:216px; left:38%; width:175px; height:22px;"></div>
+
+                    <!-- 우측 여백(75% 이후)에 세로로 깔끔하게 배치된 기능 설명 카드 -->
+                    <div id="card-scrap" class="absolute right-3 w-[23%] p-2 rounded-lg bg-slate-900/95 border border-sky-400/80 text-[10px] text-slate-200 shadow-lg" style="top:16px;">
+                        <div class="font-bold text-sky-300 mb-0.5">📌 스크랩북</div>
+                        관심 기사를 저장·조회·삭제하고 개인화 북마크로 관리합니다.
+                    </div>
+                    <div id="card-search" class="absolute right-3 w-[23%] p-2 rounded-lg bg-slate-900/95 border border-emerald-400/80 text-[10px] text-slate-200 shadow-lg" style="top:128px;">
+                        <div class="font-bold text-emerald-300 mb-0.5">🔍 검색하기</div>
+                        7일 이내 최신순(when:7d) 검색 및 자연어 스크랩 명령을 실행합니다.
+                    </div>
+                    <div id="card-news" class="absolute right-3 w-[23%] p-2 rounded-lg bg-slate-900/95 border border-amber-400/80 text-[10px] text-slate-200 shadow-lg" style="top:248px;">
+                        <div class="font-bold text-amber-300 mb-0.5">📰 검색된 뉴스 원문</div>
+                        언론사·발행시간·원문 링크와 개별/일괄 스크랩 버튼을 제공합니다.
+                    </div>
+                    <div id="card-ai" class="absolute right-3 w-[23%] p-2 rounded-lg bg-slate-900/95 border border-purple-400/80 text-[10px] text-slate-200 shadow-lg" style="top:368px;">
+                        <div class="font-bold text-purple-300 mb-0.5">✨ Gemini AI 브리핑</div>
+                        핵심 요약·최신 동향·시사점 3단 브리핑을 생성하고 메일로 발송합니다.
+                    </div>
+                </div>
+            </section>
+
+            <!-- Slide 3: 관리자웹 UI ① (등록 사용자 & 계정별 권한 부여) -->
+            <section class="slide flex-col justify-center space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-xs font-bold text-purple-400 uppercase">관리자웹 UI ① · 등록 사용자 &amp; 계정별 권한 부여</div>
+                        <h2 class="text-xl sm:text-2xl font-bold text-white">admin.html 실제 화면 — 사용자 목록 &amp; 권한·계정 관리</h2>
+                    </div>
+                    <span class="text-xs text-slate-400 hidden sm:inline">실제 admin.html (#section-users) + 문단별 기능 안내</span>
+                </div>
+                <div id="admin-stage-users" class="mockup-box relative w-full h-[560px] rounded-2xl overflow-hidden border border-slate-700 bg-slate-950">
+                    <iframe id="admin-iframe-users" src="admin.html?preview_admin=1&section=section-users" title="관리자웹 사용자 관리" tabindex="-1"
+                        class="w-[172.4%] h-[172.4%] origin-top-left scale-[0.58] border-0 pointer-events-none bg-slate-950"></iframe>
+                    <svg id="admin-svg-users" class="absolute inset-0 w-full h-full pointer-events-none"></svg>
+                    <div id="abox-users-list" class="absolute rounded border-2 border-sky-400 bg-sky-500/20 text-sky-200 font-bold text-[10px] flex items-center justify-center px-1.5 whitespace-nowrap pointer-events-none" style="top:32px; left:6%; height:22px;">👥 등록 사용자 목록</div>
+                    <div id="abox-users-perm" class="absolute rounded border-2 border-purple-400 bg-purple-500/20 text-purple-200 font-bold text-[10px] flex items-center justify-center px-1.5 whitespace-nowrap pointer-events-none" style="top:32px; left:54%; height:22px;">🛡️ 계정별 권한 &amp; 관리</div>
+                    <div id="acard-users-list" class="absolute w-56 p-2 rounded-lg bg-slate-950/95 border border-sky-400/80 text-[10px] text-slate-200 shadow-lg" style="top:28px; left:30%;">
+                        <div class="font-bold text-sky-300 mb-0.5">1. 등록 사용자 목록 (줄별 조회)</div>
+                        사용자별 이메일·권한 배지·스크랩 수·자동 메일 설정 상태를 한눈에 확인합니다.
+                    </div>
+                    <div id="acard-users-perm" class="absolute w-56 p-2 rounded-lg bg-slate-950/95 border border-purple-400/80 text-[10px] text-slate-200 shadow-lg" style="top:96px; left:66%;">
+                        <div class="font-bold text-purple-300 mb-0.5">2. 계정별 권한 부여 &amp; 계정 관리</div>
+                        관리자/일반사용자 권한 토글, 비밀번호 변경, 계정 삭제를 즉시 수행합니다.
+                    </div>
+                </div>
+            </section>
+
+            <!-- Slide 4: 관리자웹 UI ② (보고서 & 활동 로그) -->
+            <section class="slide flex-col justify-center space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-xs font-bold text-purple-400 uppercase">관리자웹 UI ② · 일일 보고서 &amp; 활동 로그</div>
+                        <h2 class="text-xl sm:text-2xl font-bold text-white">admin.html 실제 화면 — 운영 보고서 &amp; 감사 로그</h2>
+                    </div>
+                    <span class="text-xs text-slate-400 hidden sm:inline">실제 admin.html (#section-reports, #section-logs)</span>
+                </div>
+                <div id="admin-stage-reports" class="mockup-box relative w-full h-[560px] rounded-2xl overflow-hidden border border-slate-700 bg-slate-950">
+                    <iframe id="admin-iframe-reports" src="admin.html?preview_admin=1&section=section-reports" title="관리자웹 보고서 및 로그" tabindex="-1"
+                        class="w-[172.4%] h-[172.4%] origin-top-left scale-[0.58] border-0 pointer-events-none bg-slate-950"></iframe>
+                    <svg id="admin-svg-reports" class="absolute inset-0 w-full h-full pointer-events-none"></svg>
+                    <div id="abox-reports" class="absolute rounded border-2 border-emerald-400 bg-emerald-500/20 text-emerald-200 font-bold text-[10px] flex items-center justify-center px-1.5 whitespace-nowrap pointer-events-none" style="top:32px; left:6%; height:22px;">📊 일일 운영 보고서</div>
+                    <div id="abox-logs" class="absolute rounded border-2 border-amber-400 bg-amber-500/20 text-amber-200 font-bold text-[10px] flex items-center justify-center px-1.5 whitespace-nowrap pointer-events-none" style="top:310px; left:6%; height:22px;">📜 실시간 활동 로그</div>
+                    <div id="acard-reports" class="absolute w-60 p-2 rounded-lg bg-slate-950/95 border border-emerald-400/80 text-[10px] text-slate-200 shadow-lg" style="top:28px; left:62%;">
+                        <div class="font-bold text-emerald-300 mb-0.5">1. 일일 운영 보고서</div>
+                        날짜별 검색·요약·메일 발송 통계를 집계하고 Excel/CSV로 내보냅니다.
+                    </div>
+                    <div id="acard-logs" class="absolute w-60 p-2 rounded-lg bg-slate-950/95 border border-amber-400/80 text-[10px] text-slate-200 shadow-lg" style="top:306px; left:62%;">
+                        <div class="font-bold text-amber-300 mb-0.5">2. 실시간 활동 로그</div>
+                        로그인·권한 변경·스크랩·메일 발송 등 주요 이벤트를 필터링해 추적합니다.
+                    </div>
+                </div>
+            </section>
+
+            <!-- Slide 5: 관리자웹 UI ③ (MCP 운영 점검) -->
+            <section class="slide flex-col justify-center space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-xs font-bold text-purple-400 uppercase">관리자웹 UI ③ · MCP 운영 점검</div>
+                        <h2 class="text-xl sm:text-2xl font-bold text-white">admin.html 실제 화면 — MCP 서버 헬스체크 &amp; DB 점검</h2>
+                    </div>
+                    <span class="text-xs text-slate-400 hidden sm:inline">실제 admin.html (#section-ops)</span>
+                </div>
+                <div id="admin-stage-ops" class="mockup-box relative w-full h-[560px] rounded-2xl overflow-hidden border border-slate-700 bg-slate-950">
+                    <iframe id="admin-iframe-ops" src="admin.html?preview_admin=1&section=section-ops" title="관리자웹 MCP 운영 점검" tabindex="-1"
+                        class="w-[172.4%] h-[172.4%] origin-top-left scale-[0.58] border-0 pointer-events-none bg-slate-950"></iframe>
+                    <svg id="admin-svg-ops" class="absolute inset-0 w-full h-full pointer-events-none"></svg>
+                    <div id="abox-ops-btn" class="absolute rounded border-2 border-emerald-400 bg-emerald-500/20 text-emerald-200 font-bold text-[10px] flex items-center justify-center px-1.5 whitespace-nowrap pointer-events-none" style="top:32px; left:6%; height:22px;">🩺 MCP 운영 점검</div>
+                    <div id="acard-ops-1" class="absolute w-60 p-2 rounded-lg bg-slate-950/95 border border-emerald-400/80 text-[10px] text-slate-200 shadow-lg" style="top:28px; left:62%;">
+                        <div class="font-bold text-emerald-300 mb-0.5">1. Render &amp; Live 서비스 점검</div>
+                        뉴스웹 라이브 엔드포인트 응답 상태와 Gemini API 키 연결을 즉시 확인합니다.
+                    </div>
+                    <div id="acard-ops-2" class="absolute w-60 p-2 rounded-lg bg-slate-950/95 border border-sky-400/80 text-[10px] text-slate-200 shadow-lg" style="top:110px; left:62%;">
+                        <div class="font-bold text-sky-300 mb-0.5">2. Supabase DB &amp; 폴백 점검</div>
+                        Supabase 연동 상태와 local_users.json 폴백 무결성을 원클릭으로 진단합니다.
+                    </div>
+                </div>
+            </section>
+
+            <!-- Slide 6: 관리자웹 UI ④ (Playwright E2E 검증 & 자동 복구) -->
+            <section class="slide flex-col justify-center space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-xs font-bold text-purple-400 uppercase">관리자웹 UI ④ · Playwright E2E 검증 &amp; 자동 복구</div>
+                        <h2 class="text-xl sm:text-2xl font-bold text-white">admin.html 실제 화면 — E2E 시나리오 검증 &amp; 자동 복구</h2>
+                    </div>
+                    <span class="text-xs text-slate-400 hidden sm:inline">실제 admin.html (#section-playwright, #section-auto-heal)</span>
+                </div>
+                <div id="admin-stage-pw" class="mockup-box relative w-full h-[560px] rounded-2xl overflow-hidden border border-slate-700 bg-slate-950">
+                    <iframe id="admin-iframe-pw" src="admin.html?preview_admin=1&section=section-playwright" title="관리자웹 Playwright E2E" tabindex="-1"
+                        class="w-[172.4%] h-[172.4%] origin-top-left scale-[0.58] border-0 pointer-events-none bg-slate-950"></iframe>
+                    <svg id="admin-svg-pw" class="absolute inset-0 w-full h-full pointer-events-none"></svg>
+                    <div id="abox-pw" class="absolute rounded border-2 border-indigo-400 bg-indigo-500/20 text-indigo-200 font-bold text-[10px] flex items-center justify-center px-1.5 whitespace-nowrap pointer-events-none" style="top:32px; left:6%; height:22px;">🎭 Playwright E2E 검증</div>
+                    <div id="abox-heal" class="absolute rounded border-2 border-emerald-400 bg-emerald-500/20 text-emerald-200 font-bold text-[10px] flex items-center justify-center px-1.5 whitespace-nowrap pointer-events-none" style="top:320px; left:6%; height:22px;">🛠️ 자동 복구 (Auto-Heal)</div>
+                    <div id="acard-pw" class="absolute w-60 p-2 rounded-lg bg-slate-950/95 border border-indigo-400/80 text-[10px] text-slate-200 shadow-lg" style="top:28px; left:62%;">
+                        <div class="font-bold text-indigo-300 mb-0.5">1. 6단계 Playwright E2E 검증</div>
+                        실제 Chromium 브라우저로 검색·요약·로그인·스크랩·메일·관리자 화면을 자동 테스트합니다.
+                    </div>
+                    <div id="acard-heal" class="absolute w-60 p-2 rounded-lg bg-slate-950/95 border border-emerald-400/80 text-[10px] text-slate-200 shadow-lg" style="top:316px; left:62%;">
+                        <div class="font-bold text-emerald-300 mb-0.5">2. 자동 복구 (Auto-Heal)</div>
+                        실패한 E2E 항목이나 운영 이상 징후를 감지해 자동 복구 루틴을 실행합니다.
+                    </div>
+                </div>
+            </section>
+
+            <!-- Slide 8: 마무리 -->
+            <section class="slide flex-col justify-center items-center text-center space-y-6">
+                <span class="px-3.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-bold">Thank You</span>
+                <h2 class="text-3xl sm:text-4xl font-extrabold text-white">IT News Gemini</h2>
+                <p class="text-base text-slate-300 max-w-xl">
+                    뉴스웹(전체 UI 1장)과 관리자웹(사용자·권한 / 보고서·로그 / MCP / Playwright)으로<br>
+                    완성된 AI 뉴스 브리핑 &amp; 자가복구 운영 플랫폼이었습니다.
+                </p>
+                <div class="flex flex-wrap justify-center gap-3 text-xs text-slate-400 pt-2">
+                    <span class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700">뉴스웹: /index.html</span>
+                    <span class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700">관리자웹: /admin.html</span>
+                    <span class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700">백엔드: server.py</span>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- 하단 네비게이션 -->
+    <footer class="px-6 py-3.5 border-t border-slate-800/80 flex items-center justify-between bg-slate-900/70 backdrop-blur">
+        <button id="prev-btn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition disabled:opacity-40">← 이전</button>
+        <div id="slide-dots" class="flex items-center gap-1.5"></div>
+        <button id="next-btn" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs font-bold text-slate-950 transition disabled:opacity-40">다음 →</button>
+    </footer>
+
+    <script>
+        const slides = Array.from(document.querySelectorAll('.slide'));
+        const counter = document.getElementById('slide-counter');
+        const dotsContainer = document.getElementById('slide-dots');
+        const prevBtn = document.getElementById('prev-btn');
+        const nextBtn = document.getElementById('next-btn');
+        let current = 0;
+
+        slides.forEach((_, idx) => {
+            const dot = document.createElement('button');
+            dot.className = 'w-2.5 h-2.5 rounded-full transition-all bg-slate-700';
+            dot.setAttribute('aria-label', `${idx + 1}번 슬라이드로 이동`);
+            dot.addEventListener('click', () => goTo(idx));
+            dotsContainer.appendChild(dot);
+        });
+
+        function goTo(idx) {
+            current = Math.max(0, Math.min(slides.length - 1, idx));
+            slides.forEach((s, i) => s.classList.toggle('active', i === current));
+            Array.from(dotsContainer.children).forEach((d, i) => {
+                d.className = i === current
+                    ? 'w-6 h-2.5 rounded-full transition-all bg-sky-400'
+                    : 'w-2.5 h-2.5 rounded-full transition-all bg-slate-700 hover:bg-slate-500';
+            });
+            counter.textContent = `${current + 1} / ${slides.length}`;
+            setTimeout(() => { if (typeof updateCallouts === 'function') updateCallouts(); if (typeof updateAdminCallouts === 'function') updateAdminCallouts(); }, 60);
+            prevBtn.disabled = current === 0;
+            nextBtn.disabled = current === slides.length - 1;
+        }
+
+        prevBtn.addEventListener('click', () => goTo(current - 1));
+        nextBtn.addEventListener('click', () => goTo(current + 1));
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === ' ') goTo(current + 1);
+            if (e.key === 'ArrowLeft') goTo(current - 1);
+        });
+
+        goTo(0);
+
+        // 소개용 뉴스웹 iframe 로드 후 4개 기능 글자 크기에 맞춰 네모 박스 & SVG 연결선 배치
+        const newsFrame = document.getElementById('newsweb-preview-iframe');
+        const stage = document.getElementById('newsweb-stage');
+        const svg = document.getElementById('callout-svg');
+        const SCALE = 0.58;
+
+        function drawConnector(boxEl, cardEl, color) {
+            if (!boxEl || !cardEl || !svg || !stage) return;
+            const sRect = stage.getBoundingClientRect();
+            if (!sRect.width) return;
+            const b = boxEl.getBoundingClientRect();
+            const c = cardEl.getBoundingClientRect();
+            const x1 = b.left - sRect.left + b.width / 2;
+            const y1 = b.top - sRect.top + b.height / 2;
+            const x2 = c.left - sRect.left + c.width / 2;
+            const y2 = c.top - sRect.top + c.height / 2;
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+            line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+            line.setAttribute('stroke', color);
+            line.setAttribute('stroke-width', '1.8');
+            line.setAttribute('stroke-dasharray', '4 3');
+            svg.appendChild(line);
+        }
+
+        const NEWS_SCALE = 0.52;
+        function updateCallouts() {
+            if (!svg) return;
+            svg.innerHTML = '';
+            const pairs = [
+                { sel: '#open-scrapbook-btn', box: 'box-scrap', card: 'card-scrap', color: '#38bdf8' },
+                { sel: '#search-button', box: 'box-search', card: 'card-search', color: '#34d399' },
+                { sel: '#news-section-title', box: 'box-news', card: 'card-news', color: '#fbbf24' },
+                { sel: '#result-title', box: 'box-ai', card: 'card-ai', color: '#c084fc' }
+            ];
+            let doc = null;
+            try { doc = newsFrame && newsFrame.contentDocument; } catch (_) {}
+            pairs.forEach(p => {
+                const boxEl = document.getElementById(p.box);
+                const cardEl = document.getElementById(p.card);
+                if (doc && boxEl) {
+                    const target = doc.querySelector(p.sel);
+                    if (target) {
+                        const r = target.getBoundingClientRect();
+                        if (r.width > 0 && r.height > 0) {
+                            boxEl.style.left = (r.left * NEWS_SCALE - 3) + 'px';
+                            boxEl.style.top = (r.top * NEWS_SCALE - 3) + 'px';
+                            boxEl.style.width = (r.width * NEWS_SCALE + 6) + 'px';
+                            boxEl.style.height = (r.height * NEWS_SCALE + 6) + 'px';
+                        }
+                    }
+                }
+                drawConnector(boxEl, cardEl, p.color);
+            });
+        }
+
+        function drawConnectorOn(stageEl, svgEl, boxEl, cardEl, color) {
+            if (!boxEl || !cardEl || !svgEl || !stageEl) return;
+            const sRect = stageEl.getBoundingClientRect();
+            if (!sRect.width) return;
+            const b = boxEl.getBoundingClientRect();
+            const c = cardEl.getBoundingClientRect();
+            const x1 = b.left - sRect.left + b.width / 2;
+            const y1 = b.top - sRect.top + b.height / 2;
+            const x2 = c.left - sRect.left + c.width / 2;
+            const y2 = c.top - sRect.top + c.height / 2;
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+            line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+            line.setAttribute('stroke', color);
+            line.setAttribute('stroke-width', '1.8');
+            line.setAttribute('stroke-dasharray', '4 3');
+            svgEl.appendChild(line);
+        }
+
+        function updateAdminCallouts() {
+            const configs = [
+                {
+                    stage: 'admin-stage-users', iframe: 'admin-iframe-users', svg: 'admin-svg-users', scrollSel: '#section-users',
+                    links: [
+                        { sel: '#section-users', box: 'abox-users-list', card: 'acard-users-list', color: '#38bdf8', offsetTop: 12 },
+                        { sel: '#section-users', box: 'abox-users-perm', card: 'acard-users-perm', color: '#c084fc', offsetTop: 12, rightSide: true }
+                    ]
+                },
+                {
+                    stage: 'admin-stage-reports', iframe: 'admin-iframe-reports', svg: 'admin-svg-reports', scrollSel: '#section-reports',
+                    links: [
+                        { sel: '#section-reports', box: 'abox-reports', card: 'acard-reports', color: '#34d399', offsetTop: 12 },
+                        { sel: '#section-logs', box: 'abox-logs', card: 'acard-logs', color: '#fbbf24', offsetTop: 12 }
+                    ]
+                },
+                {
+                    stage: 'admin-stage-ops', iframe: 'admin-iframe-ops', svg: 'admin-svg-ops', scrollSel: '#section-ops',
+                    links: [
+                        { sel: '#section-ops', box: 'abox-ops-btn', card: 'acard-ops-1', color: '#34d399', offsetTop: 12 },
+                        { sel: '#section-ops', box: 'abox-ops-btn', card: 'acard-ops-2', color: '#38bdf8', offsetTop: 12 }
+                    ]
+                },
+                {
+                    stage: 'admin-stage-pw', iframe: 'admin-iframe-pw', svg: 'admin-svg-pw', scrollSel: '#section-playwright',
+                    links: [
+                        { sel: '#section-playwright', box: 'abox-pw', card: 'acard-pw', color: '#818cf8', offsetTop: 12 },
+                        { sel: '#section-auto-heal', box: 'abox-heal', card: 'acard-heal', color: '#34d399', offsetTop: 12 }
+                    ]
+                }
+            ];
+            configs.forEach(cfg => {
+                const stageEl = document.getElementById(cfg.stage);
+                const svgEl = document.getElementById(cfg.svg);
+                const frameEl = document.getElementById(cfg.iframe);
+                if (!stageEl || !svgEl) return;
+                svgEl.innerHTML = '';
+
+                let doc = null;
+                try { doc = frameEl && frameEl.contentDocument; } catch (_) {}
+                if (doc && cfg.scrollSel) {
+                    const scrollTarget = doc.querySelector(cfg.scrollSel);
+                    if (scrollTarget) scrollTarget.scrollIntoView({ behavior: 'instant', block: 'start' });
+                }
+
+                cfg.links.forEach(l => {
+                    const boxEl = document.getElementById(l.box);
+                    const cardEl = document.getElementById(l.card);
+                    if (doc && l.sel && boxEl) {
+                        const target = doc.querySelector(l.sel);
+                        if (target) {
+                            const r = target.getBoundingClientRect();
+                            if (r.width > 0) {
+                                const bTop = Math.max(8, Math.min(stageEl.clientHeight - 40, r.top * SCALE + (l.offsetTop || 10)));
+                                boxEl.style.top = bTop + 'px';
+                                if (!l.rightSide && cardEl && l.card !== 'acard-ops-2') {
+                                    cardEl.style.top = Math.max(8, Math.min(stageEl.clientHeight - 80, bTop - 4)) + 'px';
+                                }
+                            }
+                        }
+                    }
+                    drawConnectorOn(stageEl, svgEl, boxEl, cardEl, l.color);
+                });
+            });
+        }
+
+        if (newsFrame) {
+            newsFrame.addEventListener('load', () => {
+                setTimeout(updateCallouts, 350);
+            });
+        }
+        window.addEventListener('resize', () => { updateCallouts(); updateAdminCallouts(); });
+        setTimeout(() => { updateCallouts(); updateAdminCallouts(); }, 300);
+    </script>
+</body>
+</html>

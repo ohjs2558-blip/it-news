@@ -3356,5 +3356,52 @@
         initSupabase();
         fetchUserScrapbook();
     </script>
+    <script>
+        if (new URLSearchParams(location.search).get('preview_login') === '1') {
+            window.addEventListener('DOMContentLoaded', () => {
+                setTimeout(() => {
+                    const g = document.getElementById('auth-guest-area');
+                    const u = document.getElementById('auth-user-area');
+                    const m = document.getElementById('auth-modal');
+                    if (m) m.classList.add('hidden');
+                    if (g) g.classList.add('hidden');
+                    if (u) u.classList.remove('hidden');
+                    const input = document.getElementById('search-input');
+                    if (input) input.value = 'AI';
+                    const newsCount = document.getElementById('news-count');
+                    if (newsCount) newsCount.textContent = '3건';
+                    const newsList = document.getElementById('news-list');
+                    if (newsList) {
+                        newsList.innerHTML = `
+                            <div class="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+                                <div class="flex justify-between items-start gap-2">
+                                    <span class="text-sm font-bold text-white">1. 차세대 AI 에이전트, 기업 업무 자동화 표준으로 부상</span>
+                                    <span class="text-xs px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 shrink-0">📌 스크랩</span>
+                                </div>
+                                <div class="text-xs text-slate-400">전자신문 · 12분 전 · 원문 보기 ↗</div>
+                            </div>
+                            <div class="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+                                <div class="flex justify-between items-start gap-2">
+                                    <span class="text-sm font-bold text-white">2. 온디바이스 AI 및 경량화 모델 경쟁 가속화</span>
+                                    <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0">📌 스크랩</span>
+                                </div>
+                                <div class="text-xs text-slate-400">ZDNet Korea · 45분 전 · 원문 보기 ↗</div>
+                            </div>
+                        `;
+                    }
+                    const resultContent = document.getElementById('result-content');
+                    if (resultContent) {
+                        resultContent.innerHTML = `
+                            <div class="space-y-2.5 text-sm text-slate-200 leading-relaxed">
+                                <p><strong class="text-sky-300">1. 핵심 요약:</strong> 주요 빅테크 기업들의 온디바이스 AI 및 자율형 에이전트 기술 경쟁이 본격화되고 있습니다.</p>
+                                <p><strong class="text-emerald-300">2. 최신 동향:</strong> 경량화 모델(Flash-Lite)과 실시간 검색(RAG) 결합으로 응답 속도가 대폭 개선되었습니다.</p>
+                                <p><strong class="text-amber-300">3. 실무 시사점:</strong> REST API 직접 호출 기반의 저지연 아키텍처 설계가 핵심 경쟁력입니다.</p>
+                            </div>
+                        `;
+                    }
+                }, 200);
+            });
+        }
+    </script>
 </body>
 </html>

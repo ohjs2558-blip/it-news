@@ -614,7 +614,107 @@
         const logoutBtn = document.getElementById('admin-logout-btn');
         const refreshBtn = document.getElementById('refresh-users-btn');
 
+        function renderPreviewAdminData() {
+            const usersTbody = document.getElementById('users-table-body');
+            if (usersTbody) {
+                usersTbody.innerHTML = `
+                    <tr class="hover:bg-dark-850/40 transition-colors">
+                        <td class="px-5 py-3.5 text-slate-200 font-medium">kim@example.com <span class="ml-1.5 px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[11px] font-bold">관리자</span></td>
+                        <td class="px-4 py-3.5 text-slate-400 text-xs">2026-12-08 14:20</td>
+                        <td class="px-4 py-3.5 text-sky-400 font-mono text-xs">12건</td>
+                        <td class="px-4 py-3.5 text-emerald-400 text-xs">매일 08:00 (ON)</td>
+                        <td class="px-4 py-3.5 text-slate-300 text-xs">2026-12-08</td>
+                        <td class="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                            <button class="px-2.5 py-1 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 text-xs">권한 해제</button>
+                            <button class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700 text-xs">비번변경</button>
+                            <button class="px-2.5 py-1 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-xs">삭제</button>
+                        </td>
+                    </tr>
+                    <tr class="hover:bg-dark-850/40 transition-colors">
+                        <td class="px-5 py-3.5 text-slate-200 font-medium">lee@example.com <span class="ml-1.5 px-2 py-0.5 rounded bg-slate-700 text-slate-300 text-[11px]">일반</span></td>
+                        <td class="px-4 py-3.5 text-slate-400 text-xs">2026-12-08 11:05</td>
+                        <td class="px-4 py-3.5 text-sky-400 font-mono text-xs">5건</td>
+                        <td class="px-4 py-3.5 text-slate-500 text-xs">미설정 (OFF)</td>
+                        <td class="px-4 py-3.5 text-slate-300 text-xs">2026-12-07</td>
+                        <td class="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                            <button class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs">관리자 부여</button>
+                            <button class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700 text-xs">비번변경</button>
+                            <button class="px-2.5 py-1 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-xs">삭제</button>
+                        </td>
+                    </tr>`;
+            }
+            const reportTbody = document.getElementById('report-users-table-body');
+            if (reportTbody) {
+                reportTbody.innerHTML = `
+                    <tr><td class="px-4 py-2.5 text-slate-200">kim@example.com</td><td class="px-4 py-2.5 text-sky-400">14</td><td class="px-4 py-2.5 text-emerald-400">6</td><td class="px-4 py-2.5 text-amber-400">3</td><td class="px-4 py-2.5 text-purple-400">2</td><td class="px-4 py-2.5 text-slate-400">14:20</td></tr>
+                    <tr><td class="px-4 py-2.5 text-slate-200">lee@example.com</td><td class="px-4 py-2.5 text-sky-400">8</td><td class="px-4 py-2.5 text-emerald-400">3</td><td class="px-4 py-2.5 text-amber-400">1</td><td class="px-4 py-2.5 text-purple-400">0</td><td class="px-4 py-2.5 text-slate-400">11:05</td></tr>`;
+            }
+            const logsTbody = document.getElementById('logs-table-body');
+            if (logsTbody) {
+                logsTbody.innerHTML = `
+                    <tr><td class="px-4 py-2.5 text-slate-400 text-xs">14:20:11</td><td class="px-4 py-2.5 text-slate-200 text-xs">kim@example.com</td><td class="px-4 py-2.5 text-emerald-400 text-xs font-semibold">SEARCH_AI</td><td class="px-4 py-2.5 text-slate-300 text-xs">AI 반도체 동향 검색 및 3단 브리핑 생성</td></tr>
+                    <tr><td class="px-4 py-2.5 text-slate-400 text-xs">13:55:02</td><td class="px-4 py-2.5 text-slate-200 text-xs">admin@itnews.local</td><td class="px-4 py-2.5 text-purple-400 text-xs font-semibold">ROLE_UPDATE</td><td class="px-4 py-2.5 text-slate-300 text-xs">kim@example.com 관리자 권한 부여</td></tr>`;
+            }
+
+            // 3페이지(MCP 운영 점검) 프리뷰 상태 채우기
+            const opsBadge = document.getElementById('ops-mcp-badge');
+            if (opsBadge) opsBadge.textContent = 'MCP 연결 정상 (newsweb-ops)';
+            const livePill = document.getElementById('ops-live-status-pill');
+            if (livePill) {
+                livePill.textContent = '정상 (200 OK)';
+                livePill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300';
+            }
+            const liveRes = document.getElementById('ops-live-result');
+            if (liveRes) {
+                liveRes.innerHTML = '<div class="text-emerald-300">✅ Render Live 서비스 응답 정상 (184ms)</div><div class="text-slate-400">• Gemini API 키 &amp; 뉴스 검색 엔드포인트 정상</div>';
+            }
+            const supaPill = document.getElementById('ops-supabase-status-pill');
+            if (supaPill) {
+                supaPill.textContent = '정상 연결';
+                supaPill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300';
+            }
+            const supaRes = document.getElementById('ops-supabase-result');
+            if (supaRes) {
+                supaRes.innerHTML = '<div class="text-emerald-300">✅ Supabase Auth &amp; DB 무결성 정상</div><div class="text-slate-400">• local_users.json 폴백 동기화 정상</div>';
+            }
+
+            // 4페이지(Playwright E2E & 자동 복구) 프리뷰 상태 채우기
+            const pwBadge = document.getElementById('pw-mode-badge');
+            if (pwBadge) pwBadge.textContent = 'Chromium E2E 활성';
+            const pwPill = document.getElementById('pw-status-pill');
+            if (pwPill) {
+                pwPill.textContent = '6/6 통과';
+                pwPill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300';
+            }
+            const pwSummary = document.getElementById('pw-summary-bar');
+            if (pwSummary) {
+                pwSummary.innerHTML = '<span class="text-emerald-300 font-semibold">✅ 최근 실행: 6단계 전체 통과 (검색 · AI요약 · 로그인 · 스크랩 · 자동메일 · 관리자)</span><span class="text-slate-400 font-mono">14:15:00</span>';
+            }
+        }
+
         async function initAuth() {
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('preview_admin') === '1') {
+                authModal.classList.add('hidden');
+                if (adminEmailText) adminEmailText.textContent = 'admin@itnews.local (관리자 프리뷰)';
+                const targetSection = urlParams.get('section') || (window.location.hash ? window.location.hash.slice(1) : '');
+                if (targetSection) {
+                    const groupMap = {
+                        'section-users': ['section-users'],
+                        'section-reports': ['section-reports', 'section-logs'],
+                        'section-ops': ['section-ops'],
+                        'section-playwright': ['section-playwright']
+                    };
+                    const visibleIds = groupMap[targetSection] || [targetSection];
+                    ['section-stats', 'section-users', 'section-reports', 'section-logs', 'section-ops', 'section-playwright'].forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el && !visibleIds.includes(id)) el.style.display = 'none';
+                    });
+                }
+                renderPreviewAdminData();
+                return;
+            }
+
             if (adminToken) {
                 const testRes = await fetch('/api/admin/stats', {
                     headers: { 'Authorization': `Bearer ${adminToken}` }
