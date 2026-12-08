@@ -261,8 +261,11 @@ def send_news_email(target_email, category_name, summary_text, articles):
             payload = json.dumps({
                 "to": clean_target,
                 "subject": f"[IT News] '{category_name}' 최신 뉴스 AI 요약 브리핑 ({now_kst().strftime('%m/%d %H:%M')})",
-                "htmlBody": html_content,
+                "body": full_text_body,
+                "text": full_text_body,
                 "textBody": full_text_body,
+                "html": html_content,
+                "htmlBody": html_content,
             }).encode("utf-8")
             req = urllib.request.Request(
                 gas_webhook_url,
