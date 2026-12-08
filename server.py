@@ -251,6 +251,39 @@ def send_news_email(target_email, category_name, summary_text, articles):
     </html>
     """
 
+    resend_api_key = os.environ.get("RESEND_API_KEY", "").strip().strip('"').strip("'")
+    if resend_api_key:
+        resend_from = os.environ.get("RESEND_FROM_EMAIL", "").strip() or "IT News <onboarding@resend.dev>"
+        try:
+            payload = json.dumps({
+                "from": resend_from,
+                "to": [clean_target],
+                "subject": f"[IT News] '{category_name}' 매일 최신 뉴스 AI 요약 브리핑",
+                "html": html_content,
+                "text": summary_text,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.resend.com/emails",
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {resend_api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "IT-News-Gemini/1.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                resp_body = resp.read().decode("utf-8", errors="ignore")
+                print(f"[이메일 발송 성공] Resend API 전송 완료 -> {clean_target} ({category_name}): {resp_body}")
+                return True, f"'{clean_target}'(으)로 AI 요약 뉴스 메일이 성공적으로 전송되었습니다."
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            print(f"[Resend API HTTP 오류] {e.code} -> {err_body}")
+            return False, f"Resend 이메일 전송 오류 (HTTP {e.code}): {err_body}"
+        except Exception as e:
+            print(f"[Resend API 전송 오류] {e}")
+            return False, f"Resend 이메일 전송 중 오류가 발생했습니다: {e}"
+
     if smtp_cfg["configured"]:
         import socket
         last_err = None
