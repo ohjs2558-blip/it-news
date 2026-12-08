@@ -233,7 +233,7 @@ def send_news_email(target_email, category_name, summary_text, articles):
                     <h2 style="color: #166534; font-size: 15px; margin-top: 0; margin-bottom: 12px; display: flex; align-items: center; gap: 6px;">
                         <span>💡</span> 오늘의 핵심 AI 브리핑
                     </h2>
-                    <div style="font-size: 13px; line-height: 1.7; color: #1e293b; white-space: pre-wrap;">{xml.sax.saxutils.escape(summary_text)}</div>
+                    <div style="font-size: 14px; line-height: 1.75; color: #1e293b;">{xml.sax.saxutils.escape(summary_text or "AI 요약 브리핑을 생성하지 못했습니다.").replace(chr(10), "<br>")}</div>
                 </div>
 
                 <h3 style="color: #0f172a; font-size: 15px; margin-bottom: 14px; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px;">
