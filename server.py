@@ -1932,10 +1932,11 @@ def generate_gemini_summary(query, articles=None):
 
     prompt = (
         "당신은 친절하고 전문적인 IT 기술 뉴스 및 테크 큐레이터 AI 어시스턴트입니다.\n"
-        "사용자가 입력한 IT 주제나 기술 키워드 및 관련 기사 원문 정보를 바탕으로 다음 형식으로 명확하고 읽기 쉽게 한국어로 답변해 주세요:\n"
-        "1. 핵심 요약 (개념 및 중요도)\n"
-        "2. 최신 기술 동향 및 주요 이슈\n"
-        "3. 실무 또는 개발자 관점의 시사점\n\n"
+        "사용자가 입력한 IT 주제나 기술 키워드 및 관련 기사 원문 정보를 바탕으로, 단순한 1~2줄 요약이 아니라 **충분히 길고 자세하며 깊이 있는 분석 브리핑**을 한국어로 작성해 주세요.\n"
+        "각 항목마다 구체적인 배경, 기술적 맥락, 수집된 뉴스 기사의 핵심 내용을 풍부하게 녹여내어 최소 3~4문단 이상의 상세한 리포트 형태로 답변하세요:\n\n"
+        "1. **핵심 요약 (개념 및 중요도)**: 해당 기술/이슈의 정의, 왜 지금 주목받는지, 산업 전반에 미치는 영향\n"
+        "2. **최신 기술 동향 및 주요 이슈**: 수집된 최신 뉴스 기사들의 핵심 쟁점, 주요 기업/기관의 움직임, 시장 변화\n"
+        "3. **실무 또는 개발자 관점의 시사점**: 현업 개발자·기획자가 주목해야 할 포인트, 향후 전망 및 대응 전략\n\n"
         f"사용자 검색어/질문: {query}"
         f"{articles_context}"
     )
@@ -1962,7 +1963,7 @@ def generate_gemini_summary(query, articles=None):
                 data=json.dumps(payload).encode("utf-8"),
                 headers={"Content-Type": "application/json"}
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=15) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
                 candidates = result.get("candidates", [])
                 if candidates:
