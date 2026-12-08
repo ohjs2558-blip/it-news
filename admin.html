@@ -1523,12 +1523,62 @@
         }
 
         const PW_CHECK_CODE_MAP = {
-            '메인 페이지 로딩 및 응답 검사': `const homeResp = await fetch(\`\${targetUrl}/\`, { cache: 'no-store' });\niframe.src = \`\${targetUrl}/\`;\nconst title = doc ? doc.title : '';\n// homeResp.ok && title.includes('IT News')`,
-            '핵심 UI 요소 렌더링': `const hasSearch = isElemVisible(win, doc.getElementById('search-input'));\nconst hasBtn = isElemVisible(win, doc.getElementById('search-button'));\nconst hasAuth = isElemVisible(win, doc.getElementById('auth-guest-area')) || isElemVisible(win, doc.getElementById('auth-user-area'));`,
-            'API 구조 토글 및 상호작용': `const toggleBtn = doc.getElementById('api-toggle-btn');\ntoggleBtn.click();\n// api-structure-content 표시 여부 및 닫기 토글 검증`,
-            '모바일 반응형 (375x667) 검증': `iframe.style.width = '375px'; iframe.style.height = '667px';\nconst overflow = doc.documentElement.scrollWidth - win.innerWidth;\n// overflow <= 8px 이면 가로 스크롤 없음(PASS)`,
-            '관리자 페이지 & API 응답 검증': `const [healthRes, cfgRes, adminRes] = await Promise.all([\n  fetch('/health'), fetch('/api/config'), fetch('/admin.html')\n]);\n// 모두 HTTP 200 OK 확인`,
-            '콘솔/페이지 에러 모니터링': `win.addEventListener('error', ev => consoleErrors.push(ev.message));\nwin.addEventListener('unhandledrejection', ev => consoleErrors.push(ev.reason));\n// consoleErrors.length === 0 확인`
+            '메인 페이지 로딩 및 응답 검사': `// [1단계] 메인 페이지 로딩 및 응답 검사 (실제 실행 코드)
+const homeResp = await fetch(\`\${targetUrl}/\`, { cache: 'no-store' });
+if (!homeResp.ok) throw new Error(\`HTTP \${homeResp.status}\`);
+await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('로딩 타임아웃')), 8000);
+    iframe.onload = () => { clearTimeout(timer); resolve(); };
+    iframe.onerror = () => { clearTimeout(timer); reject(new Error('iframe 로드 실패')); };
+    iframe.src = \`\${targetUrl}/\`;
+});
+const win = iframe.contentWindow;
+const doc = iframe.contentDocument || (win && win.document);
+const title = doc ? doc.title : '';
+const ok = homeResp.ok && title.includes('IT News');`,
+            '핵심 UI 요소 렌더링': `// [2단계] 핵심 UI 요소 렌더링 검증 (실제 실행 코드)
+const isElemVisible = (w, el) => {
+    if (!el) return false;
+    const style = w.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden' && el.offsetWidth > 0;
+};
+const searchInput = doc.getElementById('search-input');
+const searchBtn = doc.getElementById('search-button');
+const authGuest = doc.getElementById('auth-guest-area');
+const authUser = doc.getElementById('auth-user-area');
+const hasSearch = isElemVisible(win, searchInput);
+const hasBtn = isElemVisible(win, searchBtn);
+const hasAuth = isElemVisible(win, authGuest) || isElemVisible(win, authUser);
+const ok = hasSearch && hasBtn && hasAuth;`,
+            'API 구조 토글 및 상호작용': `// [3단계] API 구조 토글 및 상호작용 검증 (실제 실행 코드)
+const toggleBtn = doc.getElementById('api-toggle-btn');
+const apiContent = doc.getElementById('api-structure-content');
+if (!toggleBtn || !apiContent) throw new Error('토글 요소 누락');
+const wasHidden = apiContent.classList.contains('hidden');
+toggleBtn.click();
+await new Promise(r => setTimeout(r, 120));
+const afterClickHidden = apiContent.classList.contains('hidden');
+toggleBtn.click(); // 원상 복구
+const ok = wasHidden !== afterClickHidden;`,
+            '모바일 반응형 (375x667) 검증': `// [4단계] 모바일 반응형 (375x667) 검증 (실제 실행 코드)
+iframe.style.width = '375px';
+iframe.style.height = '667px';
+await new Promise(r => setTimeout(r, 180));
+const overflow = doc.documentElement.scrollWidth - win.innerWidth;
+const ok = overflow <= 8; // 가로 스크롤 8px 이하이면 PASS`,
+            '관리자 페이지 & API 응답 검증': `// [5단계] 관리자 페이지 & 주요 API 응답 검증 (실제 실행 코드)
+const [healthRes, cfgRes, adminRes] = await Promise.all([
+    fetch(\`\${targetUrl}/health\`, { cache: 'no-store' }),
+    fetch(\`\${targetUrl}/api/config\`, { cache: 'no-store' }),
+    fetch(\`\${targetUrl}/admin.html\`, { cache: 'no-store' })
+]);
+const ok = healthRes.ok && cfgRes.ok && adminRes.ok;`,
+            '콘솔/페이지 에러 모니터링': `// [6단계] 콘솔/페이지 런타임 에러 모니터링 (실제 실행 코드)
+const consoleErrors = [];
+win.addEventListener('error', ev => consoleErrors.push(ev.message || 'Runtime Error'));
+win.addEventListener('unhandledrejection', ev => consoleErrors.push(String(ev.reason || 'Unhandled Rejection')));
+// 전체 검증 시나리오 수행 후 에러 건수 집계
+const ok = consoleErrors.length === 0;`
         };
 
         function getPlaywrightCheckCode(item) {
