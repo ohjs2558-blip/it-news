@@ -1522,6 +1522,25 @@
             }
         }
 
+        const PW_CHECK_CODE_MAP = {
+            '메인 페이지 로딩 및 응답 검사': `const homeResp = await fetch(\`\${targetUrl}/\`, { cache: 'no-store' });\niframe.src = \`\${targetUrl}/\`;\nconst title = doc ? doc.title : '';\n// homeResp.ok && title.includes('IT News')`,
+            '핵심 UI 요소 렌더링': `const hasSearch = isElemVisible(win, doc.getElementById('search-input'));\nconst hasBtn = isElemVisible(win, doc.getElementById('search-button'));\nconst hasAuth = isElemVisible(win, doc.getElementById('auth-guest-area')) || isElemVisible(win, doc.getElementById('auth-user-area'));`,
+            'API 구조 토글 및 상호작용': `const toggleBtn = doc.getElementById('api-toggle-btn');\ntoggleBtn.click();\n// api-structure-content 표시 여부 및 닫기 토글 검증`,
+            '모바일 반응형 (375x667) 검증': `iframe.style.width = '375px'; iframe.style.height = '667px';\nconst overflow = doc.documentElement.scrollWidth - win.innerWidth;\n// overflow <= 8px 이면 가로 스크롤 없음(PASS)`,
+            '관리자 페이지 & API 응답 검증': `const [healthRes, cfgRes, adminRes] = await Promise.all([\n  fetch('/health'), fetch('/api/config'), fetch('/admin.html')\n]);\n// 모두 HTTP 200 OK 확인`,
+            '콘솔/페이지 에러 모니터링': `win.addEventListener('error', ev => consoleErrors.push(ev.message));\nwin.addEventListener('unhandledrejection', ev => consoleErrors.push(ev.reason));\n// consoleErrors.length === 0 확인`
+        };
+
+        function getPlaywrightCheckCode(item) {
+            if (item && item.code) return item.code;
+            const name = (item && item.name) || '';
+            if (PW_CHECK_CODE_MAP[name]) return PW_CHECK_CODE_MAP[name];
+            for (const [key, code] of Object.entries(PW_CHECK_CODE_MAP)) {
+                if (name.includes(key) || key.includes(name)) return code;
+            }
+            return `// E2E 검증 항목: ${name}\n// Playwright / 브라우저 내장 E2E 자동 검증 수행`;
+        }
+
         function renderPlaywrightResult(entry) {
             if (!entry) return;
             const statusPill = document.getElementById('pw-status-pill');
@@ -1561,7 +1580,9 @@
                 if (items.length === 0) {
                     grid.innerHTML = '<div class="p-3.5 rounded-xl bg-dark-950/50 border border-dark-850 text-xs text-slate-400">표시할 E2E 검사 항목이 없습니다.</div>';
                 } else {
-                    grid.innerHTML = items.map(item => `
+                    grid.innerHTML = items.map(item => {
+                        const codeSnippet = getPlaywrightCheckCode(item);
+                        return `
                         <div class="p-3.5 rounded-xl bg-dark-950/70 border ${item.passed ? 'border-emerald-500/25' : 'border-rose-500/35'} space-y-1.5">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-xs font-bold text-slate-100">${escapeHtml(item.name)}</span>
@@ -1570,8 +1591,13 @@
                                 </span>
                             </div>
                             <p class="text-[11px] text-slate-400 leading-relaxed break-words">${escapeHtml(item.message || '')}</p>
+                            <details class="pt-1">
+                                <summary class="text-[10px] text-indigo-300 hover:text-indigo-200 cursor-pointer select-none font-mono">&lt;/&gt; 검증 코드 보기</summary>
+                                <pre class="mt-1.5 p-2 rounded-lg bg-dark-900/90 border border-dark-800 text-[10px] text-slate-300 font-mono whitespace-pre-wrap overflow-x-auto leading-relaxed">${escapeHtml(codeSnippet)}</pre>
+                            </details>
                         </div>
-                    `).join('');
+                    `;
+                    }).join('');
                 }
             }
 
@@ -1871,6 +1897,19 @@
             if (box) {
                 const fixedList = (report.fixedActions || []).map(msg => `<div class="text-emerald-300">✅ ${escapeHtml(msg)}</div>`).join('');
                 const manualList = (report.manualRequired || []).map(msg => `<div class="text-amber-300">⚠️ ${escapeHtml(msg)}</div>`).join('');
+                const changes = Array.isArray(report.changes) ? report.changes : [];
+                const changesHtml = changes.length > 0
+                    ? `<div class="mt-2 p-2.5 rounded-lg bg-dark-900/80 border border-emerald-500/25 space-y-1.5">
+                        <div class="text-[11px] font-semibold text-emerald-300">🔄 수정 및 복구 변경 내역 (${changes.length}건)</div>
+                        ${changes.map(ch => `
+                            <div class="text-[11px] font-mono bg-dark-950/70 p-2 rounded border border-dark-850 space-y-0.5">
+                                <div class="text-slate-200 font-semibold">${escapeHtml(ch.target || '항목')} <span class="font-sans font-normal text-slate-400">· ${escapeHtml(ch.summary || '')}</span></div>
+                                <div class="text-rose-300/90">- 변경 전: ${escapeHtml(ch.before || '-')}</div>
+                                <div class="text-emerald-300">+ 변경 후: ${escapeHtml(ch.after || '-')}</div>
+                            </div>
+                        `).join('')}
+                       </div>`
+                    : '';
                 const issueTxt = (report.issuesInput || []).length > 0
                     ? `<div class="text-[11px] text-slate-400">감지된 오류: ${escapeHtml(report.issuesInput.join(' / '))}</div>`
                     : '';
@@ -1881,6 +1920,7 @@
                     </div>
                     ${issueTxt}
                     ${fixedList || '<div class="text-slate-400">• 복구가 필요한 손상/누락 항목이 발견되지 않았습니다.</div>'}
+                    ${changesHtml}
                     ${manualList}
                 `;
             }
@@ -1934,14 +1974,23 @@
                     if (data.playwrightResult && data.playwrightResult.entry) {
                         renderPlaywrightResult(data.playwrightResult.entry);
                         renderPlaywrightHistory(data.playwrightResult.history || []);
-                    } else if (recheckPlaywright && !pwCheckInProgress) {
+                    } else if (recheckPlaywright) {
                         await runBrowserPlaywrightE2E('auto_heal_recheck');
                     }
                     await runOpsCheck('all', false, true);
                     loadLogs();
+                } else {
+                    if (pill) {
+                        pill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold';
+                        pill.textContent = '복구 요청 실패';
+                    }
                 }
             } catch (err) {
                 console.error('자동 복구 실행 오류:', err);
+                if (pill) {
+                    pill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold';
+                    pill.textContent = '복구 실행 오류';
+                }
             } finally {
                 autoHealInProgress = false;
                 if (healBtn) healBtn.disabled = false;

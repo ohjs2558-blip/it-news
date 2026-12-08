@@ -993,6 +993,7 @@ def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_u
     issues_input = [str(i)[:200] for i in (issues or []) if str(i).strip()]
     fixed_actions = []
     manual_required = []
+    changes = []
 
     # 1. 운영 JSON 저장소 무결성 복구
     json_defaults = {
@@ -1010,6 +1011,12 @@ def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_u
             try:
                 fpath.write_text(json.dumps(default_val, ensure_ascii=False, indent=2), encoding="utf-8")
                 fixed_actions.append(f"누락된 운영 저장소 '{fname}' 자동 생성 및 초기화")
+                changes.append({
+                    "target": fname,
+                    "before": "파일 없음",
+                    "after": f"초기화됨 ({expected_type.__name__})",
+                    "summary": f"누락된 '{fname}' 파일 생성"
+                })
             except Exception as e:
                 manual_required.append(f"'{fname}' 생성 실패: {e}")
             continue
@@ -1021,9 +1028,16 @@ def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_u
         except Exception as e:
             bak_path = BASE_DIR / f"{fname}.corrupt.{ts_tag}.bak"
             try:
-                bak_path.write_bytes(fpath.read_bytes())
+                raw_bytes = fpath.read_bytes()
+                bak_path.write_bytes(raw_bytes)
                 fpath.write_text(json.dumps(default_val, ensure_ascii=False, indent=2), encoding="utf-8")
                 fixed_actions.append(f"손상된 '{fname}'을 '{bak_path.name}'으로 백업 후 정상 JSON으로 복구 ({e})")
+                changes.append({
+                    "target": fname,
+                    "before": f"손상된 JSON ({len(raw_bytes)}B)",
+                    "after": f"정상 {expected_type.__name__} 복구 (백업: {bak_path.name})",
+                    "summary": f"손상된 '{fname}' 백업 및 복구"
+                })
             except Exception as repair_err:
                 manual_required.append(f"'{fname}' JSON 복구 실패: {repair_err}")
 
@@ -1038,12 +1052,27 @@ def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_u
     try:
         if idx_path.exists():
             idx_bytes = idx_path.read_bytes()
-            if (not news_path.exists()) or (news_path.read_bytes() != idx_bytes):
+            news_exists = news_path.exists()
+            news_bytes = news_path.read_bytes() if news_exists else b""
+            if (not news_exists) or (news_bytes != idx_bytes):
                 news_path.write_bytes(idx_bytes)
                 fixed_actions.append("index.html 기준으로 news.html 정적 페이지 자동 동기화")
+                changes.append({
+                    "target": "news.html",
+                    "before": f"미동기화 ({len(news_bytes)}B)" if news_exists else "파일 없음",
+                    "after": f"index.html과 동기화 완료 ({len(idx_bytes)}B)",
+                    "summary": "index.html -> news.html 정적 페이지 동기화"
+                })
         elif news_path.exists():
-            idx_path.write_bytes(news_path.read_bytes())
+            news_bytes = news_path.read_bytes()
+            idx_path.write_bytes(news_bytes)
             fixed_actions.append("news.html 기준으로 누락된 index.html 복구")
+            changes.append({
+                "target": "index.html",
+                "before": "파일 없음",
+                "after": f"news.html에서 복구 ({len(news_bytes)}B)",
+                "summary": "news.html -> index.html 복구"
+            })
         else:
             manual_required.append("index.html 및 news.html 파일이 모두 누락되어 수동 복구가 필요합니다.")
     except Exception as e:
@@ -1058,6 +1087,12 @@ def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_u
     sb_ok, sb_reason = check_supabase_available(force=True)
     if not sb_ok:
         fixed_actions.append(f"Supabase 미응답 감지 -> 로컬 인증 폴백 모드 유지 확인 ({sb_reason})")
+        changes.append({
+            "target": "인증 저장소 모드",
+            "before": "Supabase 연결 불안정/미응답",
+            "after": "로컬 인증 폴백(local_users.json) 활성",
+            "summary": "인증 폴백 모드 전환/유지"
+        })
 
     # 4. Render 라이브 헬스 슬립/콜드 스타트 복구 재시도
     render_ok = False
@@ -1071,6 +1106,12 @@ def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_u
                 if render_ok:
                     if attempt > 0:
                         fixed_actions.append("Render 라이브 서버 슬립 상태 웨이크업 재시도로 HTTP 200 복구 확인")
+                        changes.append({
+                            "target": "Render 라이브 서버",
+                            "before": "슬립/콜드 스타트 무응답",
+                            "after": "HTTP 200 정상 응답 복구",
+                            "summary": "Render 라이브 서버 웨이크업"
+                        })
                     break
         except Exception:
             if attempt == 0:
@@ -1108,6 +1149,7 @@ def run_auto_heal(trigger="manual", issues=None, recheck_playwright=False, log_u
         "issuesInput": issues_input,
         "fixedActions": fixed_actions,
         "manualRequired": manual_required,
+        "changes": changes,
         "fixedCount": len(fixed_actions),
         "manualCount": len(manual_required),
         "opsOk": ops_ok,
