@@ -2116,6 +2116,18 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "image/svg+xml")
             self.end_headers()
             return
+        if url.path in ["/presentation", "/presentation/", "/presentation.html"]:
+            pres_file = BASE_DIR / "presentation.html"
+            if pres_file.exists():
+                with open(pres_file, "rb") as f:
+                    content = f.read()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+                return
+
         if url.path in ["/admin", "/admin/", "/admin.html"]:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -2460,6 +2472,18 @@ class NewsChatHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(xlsx_data)
             return
+
+        if url.path in ["/presentation", "/presentation/", "/presentation.html"]:
+            pres_file = BASE_DIR / "presentation.html"
+            if pres_file.exists():
+                with open(pres_file, "rb") as f:
+                    content = f.read()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+                return
 
         if url.path in ["/admin", "/admin/", "/admin.html"]:
             admin_file = BASE_DIR / "admin.html"
