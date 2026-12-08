@@ -1787,7 +1787,9 @@ def fetch_news_articles(query, limit=8):
             xml_data = response.read()
             root = ET.fromstring(xml_data)
             items = root.findall(".//item")
-            for item in items[:limit]:
+            parsed_items = []
+            from email.utils import parsedate_to_datetime
+            for item in items[:40]:
                 title = item.findtext("title", "").strip()
                 link = item.findtext("link", "").strip()
                 pub_date = item.findtext("pubDate", "").strip()
@@ -1806,13 +1808,23 @@ def fetch_news_articles(query, limit=8):
                     import re
                     clean_desc = re.sub(r"<[^>]+>", "", clean_desc).strip()
 
-                articles.append({
+                pub_ts = 0.0
+                if pub_date:
+                    try:
+                        pub_ts = parsedate_to_datetime(pub_date).timestamp()
+                    except Exception:
+                        pub_ts = 0.0
+
+                parsed_items.append((pub_ts, {
                     "title": clean_title,
                     "source": source or "IT News",
                     "link": link,
                     "pubDate": pub_date,
                     "description": clean_desc
-                })
+                }))
+
+            parsed_items.sort(key=lambda x: x[0], reverse=True)
+            articles = [entry for _, entry in parsed_items[:limit]]
     except Exception as e:
         print(f"[알림] Google News RSS 검색 실패/타임아웃 ({e}) - 대체 큐레이션 제공")
 
