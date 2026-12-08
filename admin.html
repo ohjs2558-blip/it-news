@@ -1593,7 +1593,7 @@
                             <p class="text-[11px] text-slate-400 leading-relaxed break-words">${escapeHtml(item.message || '')}</p>
                             <details class="pt-1">
                                 <summary class="text-[10px] text-indigo-300 hover:text-indigo-200 cursor-pointer select-none font-mono">&lt;/&gt; 검증 코드 보기</summary>
-                                <pre class="mt-1.5 p-2 rounded-lg bg-dark-900/90 border border-dark-800 text-[10px] text-slate-300 font-mono whitespace-pre-wrap overflow-x-auto leading-relaxed">${escapeHtml(codeSnippet)}</pre>
+                                <pre class="mt-1.5 p-2 rounded-lg bg-dark-900/90 border border-dark-800 text-[10px] text-slate-300 font-mono whitespace-pre max-h-48 overflow-y-auto overflow-x-auto leading-relaxed">${escapeHtml(codeSnippet)}</pre>
                             </details>
                         </div>
                     `;
@@ -1974,7 +1974,8 @@
                     if (data.playwrightResult && data.playwrightResult.entry) {
                         renderPlaywrightResult(data.playwrightResult.entry);
                         renderPlaywrightHistory(data.playwrightResult.history || []);
-                    } else if (recheckPlaywright) {
+                    }
+                    if (recheckPlaywright) {
                         await runBrowserPlaywrightE2E('auto_heal_recheck');
                     }
                     await runOpsCheck('all', false, true);
