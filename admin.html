@@ -1588,6 +1588,12 @@ const ok = consoleErrors.length === 0;`
             for (const [key, code] of Object.entries(PW_CHECK_CODE_MAP)) {
                 if (name.includes(key) || key.includes(name)) return code;
             }
+            if (name.includes('메인') || name.includes('로딩')) return PW_CHECK_CODE_MAP['메인 페이지 로딩 및 응답 검사'];
+            if (name.includes('핵심 UI') || name.includes('렌더링')) return PW_CHECK_CODE_MAP['핵심 UI 요소 렌더링'];
+            if (name.includes('토글') || name.includes('상호작용')) return PW_CHECK_CODE_MAP['API 구조 토글 및 상호작용'];
+            if (name.includes('모바일') || name.includes('375')) return PW_CHECK_CODE_MAP['모바일 반응형 (375x667) 검증'];
+            if (name.includes('관리자') || name.includes('API')) return PW_CHECK_CODE_MAP['관리자 페이지 & API 응답 검증'];
+            if (name.includes('콘솔') || name.includes('에러')) return PW_CHECK_CODE_MAP['콘솔/페이지 에러 모니터링'];
             return `// E2E 검증 항목: ${name}\n// Playwright / 브라우저 내장 E2E 자동 검증 수행`;
         }
 
